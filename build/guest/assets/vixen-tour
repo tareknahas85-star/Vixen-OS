@@ -1,0 +1,29 @@
+#!/bin/bash
+# Vixen OS - short welcome shown once after the first login.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+D="$HOME/.config/vixen"; mkdir -p "$D"
+[ -e "$D/tour-done" ] && exit 0
+: > "$D/tour-done"
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+if [ "$AR" = 1 ]; then
+  TXT='<big><b>أهلين فيك بـ Vixen OS</b></big>
+
+• كل التطبيقات بالدرج: اكبس زر الثعلب (أو <b>Super + Space</b>) وابحث.
+• بدك برنامج جديد؟ افتح <b>المتجر</b>: أوفيس، فيديو، صور، وأكتر.
+• الشبكة والصوت والشاشة واللغة بتلاقيها كلها بـ <b>الإعدادات</b>.
+• ملفاتك محفوظة عالفلاشة، فيك تفتحها عأي جهاز.
+• ورقة الاختصارات: <b>Super + /</b>'
+  B1='المتجر:10'; B2='الإعدادات:11'; B3='يلا:0'
+else
+  TXT='<big><b>Welcome to Vixen OS</b></big>
+
+• Every app is in the drawer: click the fox button (or <b>Super + Space</b>) and search.
+• Need a new program? Open the <b>Store</b>: office, video, photos and more.
+• Network, sound, screen and language are all in <b>Settings</b>.
+• Your files stay on the drive, so you can open them on any computer.
+• Shortcuts sheet: <b>Super + /</b>'
+  B1='Store:10'; B2='Settings:11'; B3='Got it:0'
+fi
+yad --center --title="Vixen OS" --window-icon="$ICON" --image="$ICON" --fixed --borders=18 --width=560 --text="$TXT" --button="$B1" --button="$B2" --button="$B3"
+case $? in 10) exec vixen-store;; 11) exec vixen-settings;; esac

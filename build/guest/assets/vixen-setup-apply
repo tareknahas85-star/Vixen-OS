@@ -1,0 +1,114 @@
+#!/bin/bash
+# Vixen OS - first-boot setup, the part that changes the system. Runs as root.
+# Called by the wizard through sudo; refuses to run unless the first-boot flag exists.
+#
+# Input: KEY=value lines on stdin (never on the command line, so passwords are not
+# visible in the process list):  USERNAME PASSWORD TZ ENCRYPT(yes|no) LUKSPASS
+# Output: progress lines "PCT|message" on stdout, "ERROR|message" on failure.
+#
+# Safety: it only ever touches the disk that holds the running root, and only when
+# that root is partition 3 labelled vixen-root and the last partition on the disk.
+set -uo pipefail
+FLAG=/var/lib/vixen/needs-setup
+LOG=/var/log/vixen-setup.log
+
+say()  { echo "$1|$2"; echo "[$(date +%T)] $2" >> "$LOG"; }
+fail() { echo "ERROR|$1"; echo "[$(date +%T)] ERROR $1" >> "$LOG"; exit 1; }
+
+[ "$(id -u)" = 0 ] || fail "must run as root"
+if [ "${1:-}" = "--finish" ]; then
+  [ -e /etc/lightdm/lightdm.conf.d/50-vixen-setup.conf ] || fail "not in setup mode"
+  # Called last: hand the screen to the normal login, then remove the temporary account.
+  rm -f /etc/lightdm/lightdm.conf.d/50-vixen-setup.conf
+  systemd-run --quiet --on-active=3 --unit=vixen-setup-restart systemctl restart lightdm
+  systemd-run --quiet --on-active=8 --unit=vixen-setup-cleanup bash -c \
+    'userdel -rf vixen-setup 2>/dev/null; rm -f /etc/sudoers.d/vixen-setup /usr/share/xsessions/vixen-setup.desktop'
+  exit 0
+fi
+[ -e "$FLAG" ] || fail "setup was already done on this drive"
+
+USERNAME= PASSWORD= TZ= ENCRYPT=no LUKSPASS= LANGSEL=en
+while IFS='=' read -r k v; do
+  case "$k" in USERNAME) USERNAME=$v;; PASSWORD) PASSWORD=$v;; TZ) TZ=$v;; ENCRYPT) ENCRYPT=$v;; LUKSPASS) LUKSPASS=$v;; LANGSEL) LANGSEL=$v;; esac
+done
+
+[[ "$USERNAME" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail "bad user name (lowercase letters, digits, - and _)"
+case "$USERNAME" in root|vixen-setup|daemon|bin|sys|nobody|www-data) fail "this user name is reserved";; esac
+id "$USERNAME" >/dev/null 2>&1 && fail "this user already exists"
+case "$LANGSEL" in ar|en) ;; *) LANGSEL=en;; esac
+[ "${#PASSWORD}" -ge 6 ] || fail "password is too short (6 or more)"
+[ -z "$TZ" ] || [ -e "/usr/share/zoneinfo/$TZ" ] || fail "unknown time zone"
+if [ "$ENCRYPT" = yes ]; then [ "${#LUKSPASS}" -ge 8 ] || fail "encryption passphrase is too short (8 or more)"; fi
+
+# ---- find and check our own drive ----
+ROOTPART=$(findmnt -no SOURCE /) ; [ -b "$ROOTPART" ] || fail "cannot find the root device"
+DISK="/dev/$(lsblk -no PKNAME "$ROOTPART" | head -n1)"
+PARTNO=$(cat "/sys/class/block/$(basename "$ROOTPART")/partition" 2>/dev/null)
+[ "$PARTNO" = 3 ] || fail "root is not partition 3 (this is not a Vixen drive layout)"
+[ "$(blkid -s LABEL -o value "$ROOTPART")" = vixen-root ] || fail "root label is not vixen-root"
+command -v sgdisk >/dev/null || fail "sgdisk is missing from this image"
+[ "$(sgdisk -p "$DISK" 2>/dev/null | awk '/^ +[0-9]+ /{n=$1} END{print n}')" = 3 ] || fail "drive already has more than 3 partitions"
+
+part() { if [[ "$DISK" =~ [0-9]$ ]]; then echo "${DISK}p$1"; else echo "${DISK}$1"; fi; }
+
+# ---- 1. use the whole drive ----
+say 5 "Moving the backup partition table to the end of the drive"
+sgdisk -e "$DISK" >>"$LOG" 2>&1 || fail "could not fix the partition table end"
+partx -u "$DISK" >>"$LOG" 2>&1; udevadm settle
+
+SECTORS=$(blockdev --getsz "$DISK")                    # 512-byte sectors
+BYTES=$((SECTORS * 512))
+ROOT_GIB=$((BYTES / 1073741824 / 2)); [ "$ROOT_GIB" -gt 24 ] && ROOT_GIB=24; [ "$ROOT_GIB" -lt 6 ] && ROOT_GIB=6
+DATA=no
+if [ "$ENCRYPT" = yes ]; then
+  P3START=$(sgdisk -i 3 "$DISK" | awk '/First sector/{print $3}')
+  ROOT_END=$(( P3START + ROOT_GIB * 2097152 ))
+  DATA_START=$(( (ROOT_END / 2048) * 2048 ))
+  FREE=$(( (SECTORS - 34) - DATA_START ))              # sectors left for data
+  if [ "$FREE" -ge $((2 * 2097152)) ]; then DATA=yes; fi   # at least 2 GiB, else skip encryption
+fi
+
+if [ "$DATA" = yes ]; then
+  say 10 "Creating the data partition at the end of the drive"
+  sgdisk -n4:${DATA_START}:0 -t4:8309 -c4:vixen-data "$DISK" >>"$LOG" 2>&1 || fail "could not create the data partition"
+  partx -u "$DISK" >>"$LOG" 2>&1; udevadm settle
+fi
+
+say 20 "Growing the system partition"
+growpart "$DISK" 3 >>"$LOG" 2>&1 ; rc=$?
+[ $rc -le 1 ] || fail "growpart failed (see $LOG)"        # 1 = nothing to grow, fine
+partx -u "$DISK" >>"$LOG" 2>&1; udevadm settle
+resize2fs "$ROOTPART" >>"$LOG" 2>&1 || fail "could not grow the filesystem"
+say 40 "System partition is now $(lsblk -bno SIZE "$ROOTPART" | awk '{printf "%.1f GiB",$1/1073741824}')"
+
+# ---- user (created before the data partition so it can own it) ----
+say 75 "Creating the user $USERNAME"
+useradd -m -s /bin/bash -G sudo,audio,video,cdrom,plugdev,netdev,dialout,users "$USERNAME" >>"$LOG" 2>&1 || fail "useradd failed"
+printf '%s:%s\n' "$USERNAME" "$PASSWORD" | chpasswd || fail "could not set the password"
+[ -z "$TZ" ] || { ln -sf "/usr/share/zoneinfo/$TZ" /etc/localtime; echo "$TZ" > /etc/timezone; }
+
+# ---- 2. encrypted data partition ----
+if [ "$DATA" = yes ]; then
+  P4=$(part 4); [ -b "$P4" ] || fail "data partition did not appear"
+  say 50 "Encrypting the data partition (this takes a moment)"
+  printf '%s' "$LUKSPASS" | cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --pbkdf-memory 262144 \
+      --label vixen-data --key-file=- "$P4" >>"$LOG" 2>&1 || fail "luksFormat failed"
+  printf '%s' "$LUKSPASS" | cryptsetup open --key-file=- "$P4" vixen-data-setup >>"$LOG" 2>&1 || fail "could not open the new encrypted partition"
+  say 65 "Creating the filesystem"
+  mkfs.ext4 -q -L vixen-data -m 0 /dev/mapper/vixen-data-setup >>"$LOG" 2>&1 || { cryptsetup close vixen-data-setup; fail "mkfs failed"; }
+  # The user owns the whole data partition (a fresh ext4 root belongs to root).
+  TMPM=$(mktemp -d); mount /dev/mapper/vixen-data-setup "$TMPM" && { chown "$USERNAME:$USERNAME" "$TMPM"; chmod 750 "$TMPM"; umount "$TMPM"; }; rmdir "$TMPM"
+  udevadm settle
+  for i in 1 2 3 4 5 6; do cryptsetup close vixen-data-setup >>"$LOG" 2>&1 && break; sleep 1; done
+  [ -e /dev/mapper/vixen-data-setup ] && fail "could not close the encrypted partition"
+fi
+
+say 85 "Language and keyboard"
+if [ "$LANGSEL" = ar ]; then KBL=ar,us; else KBL=us,ar; fi
+/usr/local/sbin/vixen-language-apply "$LANGSEL" "$KBL" alt_shift_toggle >>"$LOG" 2>&1 || fail "could not set the language"
+
+say 90 "Finishing"
+rm -f "$FLAG"
+passwd -l vixen-setup >/dev/null 2>&1
+say 100 "Done"
+echo "DONE|$DATA"

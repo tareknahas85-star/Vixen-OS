@@ -1,0 +1,31 @@
+#!/bin/bash
+# Vixen OS store - installs or removes curated apps. Runs as root through pkexec.
+# Usage: vixen-store-apply install|remove id [id...]   (ids must exist in /usr/share/vixen/store.list)
+set -u
+LIST=/usr/share/vixen/store.list
+[ "$(id -u)" = 0 ] || { echo "must run as root"; exit 1; }
+act=${1:-}; shift || true
+case "$act" in install|remove) ;; *) echo "usage: $0 install|remove id..."; exit 2;; esac
+[ $# -ge 1 ] || { echo "nothing selected"; exit 2; }
+pk=""
+for id in "$@"; do
+  [[ "$id" =~ ^[a-z0-9]+$ ]] || { echo "bad id"; exit 2; }
+  line=$(grep -m1 "^$id|" "$LIST") || { echo "unknown app: $id"; exit 2; }
+  pk="$pk ${line##*|}"
+done
+export DEBIAN_FRONTEND=noninteractive
+if [ "$act" = install ]; then
+  apt-get update -q || { echo "No internet? Could not reach the package servers."; exit 3; }
+  # shellcheck disable=SC2086
+  apt-get install -y --no-install-recommends $pk || { echo "Install failed."; exit 4; }
+  for id in "$@"; do
+    if [ "$id" = flatpak ]; then
+      flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || echo "note: could not add Flathub now"
+    fi
+  done
+else
+  # shellcheck disable=SC2086
+  apt-get remove -y $pk || exit 4
+  apt-get autoremove -y >/dev/null 2>&1 || true
+fi
+echo "OK"

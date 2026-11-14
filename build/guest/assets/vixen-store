@@ -1,0 +1,37 @@
+#!/bin/bash
+# Vixen OS store - tick what you want installed, untick what you want removed.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+LIST=/usr/share/vixen/store.list
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+t() { if [ "$AR" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+installed() { local p; for p in $1; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || return 1; done; return 0; }
+
+ROWS=(); declare -A WAS
+while IFS='|' read -r id en ar den dar pk; do
+  [[ -z "$id" || "$id" == \#* ]] && continue
+  if installed "$pk"; then st=TRUE; else st=FALSE; fi
+  WAS[$id]=$st
+  ROWS+=("$st" "$(t "$ar" "$en")" "$(t "$dar" "$den")" "$id")
+done < "$LIST"
+
+OUT=$(yad --center --title="$(t 'متجر Vixen' 'Vixen Store')" --window-icon="$ICON" --image="$ICON" --width=760 --height=560 --borders=14 \
+  --text="$(t '<big><b>متجر Vixen</b></big>\nعلّم عالتطبيق اللي بدك ياه، أو شيل العلامة لحتى ينحذف. بدك إنترنت للتنصيب.' '<big><b>Vixen Store</b></big>\nTick an app to install it, untick to remove it. Installing needs internet.')" \
+  --list --checklist --column="":CHK --column="$(t 'التطبيق' 'App')" --column="$(t 'شو بيعمل' 'What it does')" --column=id:HD \
+  --separator='|' --button="$(t 'إغلاق:1' 'Close:1')" --button="$(t 'طبّق:0' 'Apply:0')" "${ROWS[@]}") || exit 0
+
+ADD=(); DEL=()
+while IFS='|' read -r st _ _ id _; do
+  [ -n "$id" ] || continue
+  if [ "$st" = TRUE ] && [ "${WAS[$id]:-}" = FALSE ]; then ADD+=("$id"); fi
+  if [ "$st" = FALSE ] && [ "${WAS[$id]:-}" = TRUE ]; then DEL+=("$id"); fi
+done <<<"$OUT"
+
+if [ ${#ADD[@]} -eq 0 ] && [ ${#DEL[@]} -eq 0 ]; then
+  yad --center --window-icon="$ICON" --borders=16 --title="Vixen" --text="$(t 'ما تغيّر شي.' 'Nothing to change.')" --button="OK:0"; exit 0
+fi
+CMD=""
+[ ${#ADD[@]} -gt 0 ] && CMD+="pkexec /usr/local/sbin/vixen-store-apply install ${ADD[*]}; "
+[ ${#DEL[@]} -gt 0 ] && CMD+="pkexec /usr/local/sbin/vixen-store-apply remove ${DEL[*]}; "
+CMD+="echo; read -r -p '$(t 'خلصنا. اكبس Enter للإغلاق.' 'Done. Press Enter to close.')'"
+lxterminal --title="$(t 'متجر Vixen' 'Vixen Store')" -e bash -c "$CMD"

@@ -1,0 +1,35 @@
+#!/bin/bash
+# Vixen OS - keyboard shortcuts sheet (Super + /).
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+if [ "$AR" = 1 ]; then
+  TXT='<big><b>اختصارات الكيبورد</b></big>
+
+<b>Super + Space</b>  ←  درج التطبيقات
+<b>Super + Enter</b>  ←  الترمنال
+<b>Super + E</b>  ←  الملفات
+<b>Super + L</b>  ←  قفل الشاشة
+<b>Super + Q</b>  ←  الطاقة (إيقاف / إعادة تشغيل)
+<b>Super + /</b>  ←  هالورقة
+<b>Alt + Shift</b>  ←  تبديل لغة الكيبورد
+<b>Print</b>  ←  لقطة شاشة كاملة (بتنحفظ بمجلد الصور)
+<b>Shift + Print</b>  ←  لقطة لجزء من الشاشة
+<b>Alt + Tab</b>  ←  التنقّل بين النوافذ
+مفاتيح الصوت والسطوع عالكيبورد بتشتغل'
+else
+  TXT='<big><b>Keyboard shortcuts</b></big>
+
+<b>Super + Space</b>  →  app drawer
+<b>Super + Enter</b>  →  terminal
+<b>Super + E</b>  →  files
+<b>Super + L</b>  →  lock the screen
+<b>Super + Q</b>  →  power (shut down / restart)
+<b>Super + /</b>  →  this sheet
+<b>Alt + Shift</b>  →  switch keyboard language
+<b>Print</b>  →  screenshot of the whole screen (saved in Pictures)
+<b>Shift + Print</b>  →  screenshot of a selected area
+<b>Alt + Tab</b>  →  switch windows
+Volume and brightness keys work'
+fi
+yad --center --title="Vixen OS" --window-icon="$ICON" --image="$ICON" --fixed --borders=18 --width=520 --text="$TXT" --button="OK:0"

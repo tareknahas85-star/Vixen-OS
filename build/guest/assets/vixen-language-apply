@@ -1,0 +1,44 @@
+#!/bin/bash
+# Vixen OS - set the system language and keyboard layouts. Runs as root (pkexec or the first-boot apply).
+# Usage: vixen-language-apply <ar|en> <layout,layout,...> <alt_shift_toggle|ctrl_shift_toggle|win_space_toggle|caps_toggle>
+# Every value is checked against a short list; nothing else from the caller is written to disk.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "must run as root" >&2; exit 1; }
+LANGSEL=${1:-}; LAYOUTS=${2:-}; TOGGLE=${3:-alt_shift_toggle}
+case "$LANGSEL" in ar) LC=ar_SY.UTF-8;; en) LC=en_US.UTF-8;; *) echo "bad language" >&2; exit 2;; esac
+OKL=" us ar fr de es tr ru it pt "
+IFS=, read -ra A <<<"$LAYOUTS"
+N=${#A[@]}; [ "$N" -ge 1 ] && [ "$N" -le 4 ] || { echo "bad layouts" >&2; exit 3; }
+for l in "${A[@]}"; do [[ "$OKL" == *" $l "* ]] || { echo "bad layout $l" >&2; exit 3; }; done
+case "$TOGGLE" in alt_shift_toggle|ctrl_shift_toggle|win_space_toggle|caps_toggle) ;; *) echo "bad shortcut" >&2; exit 4;; esac
+
+# make sure the locale exists
+if ! locale -a | grep -qix "${LC%.UTF-8}.utf8"; then
+  sed -i "s/^# *${LC} UTF-8/${LC} UTF-8/" /etc/locale.gen
+  locale-gen >/dev/null
+fi
+update-locale "LANG=$LC"
+
+VAR=$(printf '%*s' $((N-1)) '' | tr ' ' ',')
+if [ "$N" -gt 1 ]; then OPT="grp:$TOGGLE"; else OPT=""; fi
+cat > /etc/default/keyboard <<KB
+# Vixen OS: written by vixen-language-apply.
+XKBMODEL="pc105"
+XKBLAYOUT="$LAYOUTS"
+XKBVARIANT="$VAR"
+XKBOPTIONS="$OPT"
+BACKSPACE="guess"
+KB
+mkdir -p /etc/X11/xorg.conf.d
+cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<XK
+# Vixen OS: written by vixen-language-apply.
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "$LAYOUTS"
+        Option "XkbModel" "pc105"
+        Option "XkbVariant" "$VAR"
+        Option "XkbOptions" "$OPT"
+EndSection
+XK
+echo "OK|$LC|$LAYOUTS|$OPT"

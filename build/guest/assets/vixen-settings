@@ -1,0 +1,8 @@
+#!/bin/bash
+# Vixen OS - one Settings window: network, sound, screen, language, wallpaper, power, bluetooth, printers, store.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+exec yad --icons --read-dir=/usr/share/vixen/settings --single-click --sort-by-name --item-width=150 \
+  --center --width=760 --height=480 --title="$([ "$AR" = 1 ] && echo 'الإعدادات' || echo 'Settings')" --window-icon="$ICON" \
+  --borders=14 --no-buttons --icon-size=48

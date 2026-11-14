@@ -1,0 +1,87 @@
+#!/bin/bash
+# Vixen OS - first-boot wizard (graphical). First question: the system language (Arabic / English);
+# everything after that is shown in that language. The real work is done by `sudo vixen-setup-apply`.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+APPLY="sudo -n /usr/local/sbin/vixen-setup-apply"
+Y=(yad --center --window-icon="$ICON" --image="$ICON" --title="Vixen OS" --fixed --borders=18)
+L=ar
+t() { if [ "$L" = ar ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+
+quit_now() {
+  "${Y[@]}" --text="$(t '<big><b>رح نطفّي الجهاز</b></big>\nبتقدر تكمّل الإعداد بالمرة الجاية.' '<big><b>Shutting down</b></big>\nSetup can continue next time.')" --button="OK:0" --timeout=4 --timeout-indicator=bottom
+  systemctl poweroff; exit 0
+}
+
+# 1 - language (both languages on screen; closing the window shuts down)
+"${Y[@]}" --width=540 --text="<big><b>أهلين فيك بـ Vixen OS  ·  Welcome to Vixen OS</b></big>\n\nاختار لغة النظام\nChoose the system language\n\n<i>بتقدر تغيّرها بعدين من «اللغة والكيبورد»\nYou can change it later from \"Language and Keyboard\".</i>" \
+  --button="العربية:10" --button="English:11"
+case $? in 10) L=ar;; 11) L=en;; *) quit_now;; esac
+if [ "$L" = ar ]; then export LANG=ar_SY.UTF-8; else export LANG=en_US.UTF-8; fi
+
+# 2 - welcome
+"${Y[@]}" --width=520 --text="$(t '<big><b>يلا نجهّز الفلاشة</b></big>\n\nهاي أول مرة بتشغّل فيها هالفلاشة.\nبدنا نجهّزها بكم خطوة: اسم وكلمة سر، ووقت، ومساحة مشفّرة لملفاتك.\nما بياخد أكتر من دقيقة. (إذا سكّرت هالشباك بيطفّي الجهاز)' '<big><b>Let us set up your drive</b></big>\n\nThis is the first time this drive runs.\nA few quick steps: a user name and password, the time zone, and an encrypted space for your files.\nIt takes about a minute. (Closing this window shuts the computer down.)')" \
+  --button="$(t 'يلا نبلّش:0' 'Start:0')" || quit_now
+
+TZLIST=$(timedatectl list-timezones 2>/dev/null | tr '\n' '!' | sed 's/!$//')
+if [ "$L" = ar ]; then DEFTZ="Asia/Damascus"; else DEFTZ="UTC"; fi
+TZLIST=$(sed "s#\(^\|!\)$DEFTZ\(!\|\$\)#\1^$DEFTZ\2#" <<<"$TZLIST")
+
+while true; do
+  # 3 - account
+  OUT=$("${Y[@]}" --width=520 --form --text="$(t '<big><b>مين رح يستعمل الفلاشة؟</b></big>' '<big><b>Who will use this drive?</b></big>')" \
+    --field="$(t 'اسم المستخدم (حروف إنكليزي صغيرة)' 'User name (lowercase English letters)')" "" \
+    --field="$(t 'كلمة السر' 'Password'):H" "" \
+    --field="$(t 'كلمة السر مرة تانية' 'Repeat password'):H" "" \
+    --field="$(t 'المنطقة الزمنية' 'Time zone'):CBE" "$TZLIST" \
+    --button="$(t 'التالي:0' 'Next:0')" --separator='|') || quit_now
+  IFS='|' read -r U P1 P2 TZ _ <<<"$OUT"
+  if [ "$P1" != "$P2" ]; then "${Y[@]}" --text="$(t 'كلمتين السر مو متطابقين، جرّب كمان مرة.' 'The passwords do not match.')" --button="OK:0"; continue; fi
+  if [ "${#P1}" -lt 6 ]; then "${Y[@]}" --text="$(t 'كلمة السر لازم تكون 6 أحرف أو أكتر.' 'Use 6 characters or more.')" --button="OK:0"; continue; fi
+  if ! [[ "$U" =~ ^[a-z][a-z0-9_-]{0,30}$ ]]; then "${Y[@]}" --text="$(t 'اسم المستخدم لازم يبلّش بحرف إنكليزي صغير، وبس حروف وأرقام و - و _' 'Start with a lowercase letter, then letters, digits, - and _ only.')" --button="OK:0"; continue; fi
+
+  # 4 - encrypted storage
+  ENC=no; LP=
+  "${Y[@]}" --width=560 --text="$(t '<big><b>مساحة مشفّرة لملفاتك؟</b></big>\n\nبنعمل قسم مخبّى بكلمة سر مستقلة، ملفاتك فيه محمية حتى لو ضاعت الفلاشة.\nبتفتحه من مدير الملفات بكبسة وبتكتب كلمة سره.\nإذا الفلاشة صغيرة (أقل من حوالي 10 جيجا) بنعطي كل المساحة للنظام.' '<big><b>An encrypted space for your files?</b></big>\n\nWe create a hidden partition with its own passphrase, so your files stay protected even if the drive is lost.\nYou open it from the file manager with one click and the passphrase.\nOn a small drive (under about 10 GB) all the space goes to the system.')" \
+    --button="$(t 'لأ، كل المساحة للنظام:1' 'No, all space to the system:1')" --button="$(t 'إي، مشفّرة (مقترح):0' 'Yes, encrypted (recommended):0')"
+  if [ $? -eq 0 ]; then
+    while true; do
+      OUT=$("${Y[@]}" --width=520 --form --text="$(t '<big><b>كلمة سر القسم المشفّر</b></big>\n<b>ما في طريقة لاسترجاعها إذا نسيتها.</b> اكتبها بمكان آمن.' '<big><b>Passphrase for the encrypted space</b></big>\n<b>It cannot be recovered if you forget it.</b> Keep it somewhere safe.')" \
+        --field="$(t 'كلمة السر (8 أحرف أو أكتر)' 'Passphrase (8 or more characters)'):H" "" --field="$(t 'مرة تانية' 'Repeat'):H" "" --separator='|') || break
+      IFS='|' read -r L1 L2 _ <<<"$OUT"
+      if [ "$L1" != "$L2" ]; then "${Y[@]}" --text="$(t 'مو متطابقين.' 'They do not match.')" --button="OK:0"; continue; fi
+      if [ "${#L1}" -lt 8 ]; then "${Y[@]}" --text="$(t 'لازم 8 أحرف أو أكتر.' '8 or more characters.')" --button="OK:0"; continue; fi
+      ENC=yes; LP=$L1; break
+    done
+  fi
+
+  # 5 - confirm
+  YES=$(t 'إي' 'yes'); NO=$(t 'لأ' 'no')
+  "${Y[@]}" --width=520 --text="$(t '<big><b>جاهزين؟</b></big>\n\nاللغة: <b>العربية</b>\nالمستخدم: <b>'"$U"'</b>\nالمنطقة الزمنية: <b>'"$TZ"'</b>\nمساحة مشفّرة: <b>'"$([ "$ENC" = yes ] && echo "$YES" || echo "$NO")"'</b>\n\nرح نجهّز الفلاشة هلأ. لا تسحبها ولا تطفّي الجهاز.' '<big><b>Ready?</b></big>\n\nLanguage: <b>English</b>\nUser: <b>'"$U"'</b>\nTime zone: <b>'"$TZ"'</b>\nEncrypted space: <b>'"$([ "$ENC" = yes ] && echo "$YES" || echo "$NO")"'</b>\n\nWe will prepare the drive now. Do not unplug it or switch the computer off.')" \
+    --button="$(t 'ابدأ:0' 'Go:0')" --button="$(t 'رجوع:2' 'Back:2')"
+  [ $? -eq 0 ] && break
+done
+
+# 6 - apply, with a progress bar
+LOG=$(mktemp)
+{ printf 'USERNAME=%s\nPASSWORD=%s\nTZ=%s\nENCRYPT=%s\nLUKSPASS=%s\nLANGSEL=%s\n' "$U" "$P1" "$TZ" "$ENC" "$LP" "$L" | $APPLY; } > "$LOG" 2>&1 &
+APID=$!
+(
+  while kill -0 $APID 2>/dev/null; do
+    LN=$(grep -E '^[0-9]+\|' "$LOG" | tail -n 1)
+    [ -n "$LN" ] && { echo "${LN%%|*}"; echo "# ${LN#*|}"; }
+    sleep 0.5
+  done
+  echo 100
+) | "${Y[@]}" --width=520 --progress --text="$(t '<b>عم بجهّز الفلاشة...</b>' '<b>Preparing the drive...</b>')" --auto-close --no-buttons --pulsate=false
+wait $APID; RC=$?
+if [ $RC -ne 0 ] || grep -q '^ERROR|' "$LOG"; then
+  MSG=$(grep '^ERROR|' "$LOG" | tail -n1 | cut -d'|' -f2)
+  "${Y[@]}" --width=520 --text="$(t '<big><b>صار خطأ</b></big>' '<big><b>Something went wrong</b></big>')\n\n$MSG\n\n(/var/log/vixen-setup.log)" --button="$(t 'طفّي الجهاز:0' 'Shut down:0')"
+  systemctl poweroff; exit 1
+fi
+
+# 7 - done
+$APPLY --finish </dev/null
+"${Y[@]}" --width=520 --text="$(t '<big><b>خلصنا!</b></big>\n\nالفلاشة جاهزة. هلأ رح تطلع شاشة الدخول: ادخل بالاسم <b>'"$U"'</b> وكلمة السر اللي حطيتها.' '<big><b>All set!</b></big>\n\nYour drive is ready. The login screen comes next: sign in as <b>'"$U"'</b> with the password you chose.')" --button="$(t 'يلا:0' 'OK:0')" --timeout=15 --timeout-indicator=bottom
+exit 0

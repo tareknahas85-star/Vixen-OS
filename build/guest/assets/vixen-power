@@ -1,0 +1,19 @@
+#!/bin/bash
+# Vixen OS - power menu: shut down, restart, log out, lock (panel button, Super + Q, Ctrl+Alt+Delete).
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+t() { if [ "$AR" = 1 ]; then echo "$1"; else echo "$2"; fi; }
+yad --center --width=460 --title="$(t 'الطاقة' 'Power')" --window-icon="$ICON" --image="$ICON" --fixed --borders=16 \
+  --text="$(t 'شو بدك تعمل؟' 'What do you want to do?')" \
+  --button="$(t 'إلغاء:1' 'Cancel:1')" \
+  --button="$(t 'قفل:13' 'Lock:13')" \
+  --button="$(t 'تسجيل الخروج:12' 'Log out:12')" \
+  --button="$(t 'إعادة التشغيل:11' 'Restart:11')" \
+  --button="$(t 'إيقاف التشغيل:10' 'Shut down:10')"
+case $? in
+  10) systemctl poweroff ;;
+  11) systemctl reboot ;;
+  12) openbox --exit ;;
+  13) i3lock -c 1E1E22 ;;
+esac

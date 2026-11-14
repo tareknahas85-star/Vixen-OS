@@ -1,0 +1,16 @@
+# Vixen OS store - curated apps. Format: id|English name|Arabic name|English description|Arabic description|Debian packages
+# Only entries listed here can be installed or removed by the store (vixen-store-apply checks this file).
+libreoffice|LibreOffice|ليبر أوفيس|Word processor, spreadsheets, presentations|معالج كلمات وجداول وعروض تقديمية|libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-ar
+thunderbird|Thunderbird|ثاندربيرد|Email client|برنامج بريد إلكتروني|thunderbird thunderbird-l10n-ar
+chromium|Chromium|كروميوم|Second web browser|متصفح ويب ثاني|chromium
+vlc|VLC|في إل سي|Plays almost any video or audio file|بيشغّل تقريباً أي فيديو أو صوت|vlc
+gimp|GIMP|جِمب|Photo editing|تعديل الصور|gimp
+inkscape|Inkscape|إنكسكيب|Vector drawing|رسم متجهي|inkscape
+audacity|Audacity|أوداسيتي|Sound recording and editing|تسجيل وتعديل الصوت|audacity
+kdenlive|Kdenlive|كيدن لايف|Video editing|مونتاج فيديو|kdenlive
+obs|OBS Studio|أو بي إس|Screen recording and streaming|تسجيل الشاشة والبث|obs-studio
+transmission|Transmission|ترانسميشن|Torrent downloads|تحميل تورنت|transmission-gtk
+keepassxc|KeePassXC|كي باس|Password manager|مدير كلمات السر|keepassxc
+htop|Htop|إتش توب|See what is using the processor and memory|شوف شو عم ياكل المعالج والرام|htop
+devtools|Developer tools|أدوات المبرمج|git, Python, compiler and build tools|git وبايثون ومترجم وأدوات بناء|git python3-pip python3-venv build-essential
+flatpak|Flatpak and Flathub|فلات باك وفلات هب|Thousands more apps from Flathub|آلاف التطبيقات الزيادة من Flathub|flatpak

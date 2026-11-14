@@ -1,0 +1,12 @@
+# Big or private build files never go in the repo
+*.img
+*.img.xz
+*.qcow2
+*.vmdk
+*.ppm
+buildkey
+buildkey.pub
+**/logs/
+shots/
+_shots/
+NUL

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Vixen OS - "Language and Keyboard" (English / العربية). Needs the administrator password to save.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+CUR=en; grep -qs '^LANG=ar' /etc/default/locale && CUR=ar
+if [ "$CUR" = ar ]; then LCB="^العربية!English"; else LCB="^English!العربية"; fi
+CURL=$(sed -n 's/^XKBLAYOUT="\(.*\)"/\1/p' /etc/default/keyboard 2>/dev/null); CURL=",${CURL:-us,ar},"
+has() { [[ "$CURL" == *",$1,"* ]] && echo TRUE || echo FALSE; }
+OUT=$(yad --center --title="اللغة والكيبورد · Language and Keyboard" --window-icon="$ICON" --image="$ICON" --fixed --borders=18 --width=520 --form \
+  --text="<big><b>اللغة والكيبورد · Language and Keyboard</b></big>\nلغة النظام بتتغيّر بعد ما تطلع وترجع تدخل.\n<i>The system language changes after you log out and in.</i>" \
+  --field="اللغة · Language:CB" "$LCB" \
+  --field="English (US):CHK" "$(has us)" --field="العربية (Arabic):CHK" "$(has ar)" \
+  --field="Français:CHK" "$(has fr)" --field="Deutsch:CHK" "$(has de)" --field="Español:CHK" "$(has es)" \
+  --field="Türkçe:CHK" "$(has tr)" --field="Русский:CHK" "$(has ru)" \
+  --field="تبديل الكيبورد · Switch with:CB" "Alt+Shift!Ctrl+Shift!Win+Space!Caps Lock" \
+  --button="إلغاء · Cancel:1" --button="تطبيق · Apply:0" --separator='|') || exit 0
+IFS='|' read -r LSEL KUS KAR KFR KDE KES KTR KRU TSEL _ <<<"$OUT"
+case "$LSEL" in العربية) LANGSEL=ar;; *) LANGSEL=en;; esac
+case "$TSEL" in "Ctrl+Shift") TG=ctrl_shift_toggle;; "Win+Space") TG=win_space_toggle;; "Caps Lock") TG=caps_toggle;; *) TG=alt_shift_toggle;; esac
+LAY=()
+[ "$KUS" = TRUE ] && LAY+=(us); [ "$KAR" = TRUE ] && LAY+=(ar); [ "$KFR" = TRUE ] && LAY+=(fr); [ "$KDE" = TRUE ] && LAY+=(de)
+[ "$KES" = TRUE ] && LAY+=(es); [ "$KTR" = TRUE ] && LAY+=(tr); [ "$KRU" = TRUE ] && LAY+=(ru)
+if [ ${#LAY[@]} -eq 0 ]; then yad --center --text="لازم تختار كيبورد واحد عالأقل.\nChoose at least one keyboard layout." --button="OK:0"; exec "$0"; fi
+# the layout of the chosen language goes first
+first=us; [ "$LANGSEL" = ar ] && first=ar
+ORD=(); for l in "${LAY[@]}"; do [ "$l" = "$first" ] && ORD=("$l"); done
+for l in "${LAY[@]}"; do [ "$l" = "$first" ] || ORD+=("$l"); done
+LAYOUTS=$(IFS=,; echo "${ORD[*]}")
+if pkexec /usr/local/sbin/vixen-language-apply "$LANGSEL" "$LAYOUTS" "$TG"; then
+  setxkbmap -layout "$LAYOUTS" -variant "$(printf '%*s' $((${#ORD[@]}-1)) '' | tr ' ' ',')" -option "$([ ${#ORD[@]} -gt 1 ] && echo grp:$TG)" 2>/dev/null
+  yad --center --window-icon="$ICON" --image="$ICON" --fixed --borders=18 --width=460 --title="Vixen OS" \
+    --text="<big><b>تمام، انحفظ</b></big>\nالكيبورد اشتغل هلأ. اللغة بتتغيّر بعد تسجيل الخروج.\n<i>Saved. The keyboard works now; the language changes after you log out.</i>" \
+    --button="لاحقاً · Later:1" --button="تسجيل الخروج · Log out:0" && openbox --exit
+else
+  yad --center --window-icon="$ICON" --fixed --borders=18 --title="Vixen OS" --text="ما انحفظ التغيير (كلمة السر غلط أو ألغيت).\nNothing was changed." --button="OK:0"
+fi

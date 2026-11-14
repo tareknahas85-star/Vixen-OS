@@ -1,0 +1,17 @@
+#!/bin/bash
+# Vixen OS - choose a wallpaper (png/jpg). Saved per user; "Default" goes back to the fox wallpaper.
+export GTK_THEME=Adwaita:dark
+ICON=/usr/share/vixen/vixen-icon-64.png
+D="$HOME/.config/vixen"; mkdir -p "$D"
+AR=0; case "${LANG:-}" in ar*) AR=1;; esac
+t() { if [ "$AR" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+yad --center --title="$(t 'خلفية الشاشة' 'Wallpaper')" --window-icon="$ICON" --fixed --borders=16 \
+  --text="$(t 'اختار صورة للخلفية، أو ارجع للخلفية الأصلية.' 'Pick a picture, or go back to the default.')" \
+  --button="$(t 'الأصلية:20' 'Default:20')" --button="$(t 'اختيار صورة:21' 'Choose picture:21')" --button="$(t 'إغلاق:1' 'Close:1')"
+case $? in
+  20) rm -f "$D/wallpaper"; feh --no-fehbg --bg-fill /usr/share/vixen/wallpaper.png;;
+  21) F=$(yad --file --center --title="$(t 'اختار صورة' 'Choose a picture')" --width=760 --height=520 \
+        --filename="$HOME/Pictures/" --file-filter='Images | *.png *.jpg *.jpeg *.PNG *.JPG *.JPEG') || exit 0
+      [ -r "$F" ] || exit 0
+      printf '%s' "$F" > "$D/wallpaper"; feh --no-fehbg --bg-fill "$F";;
+esac
