@@ -27,8 +27,8 @@
 
 🚧 **Status · الحالة:** testing. The image is built and boots in QEMU, in VMware and on a real laptop. A first release is coming after more real-hardware tests. · قيد التجربة. الصورة انبنت وبتقلّع بـ QEMU وVMware وعلاب توب حقيقي. أول إصدار رح ينزل بعد تجارب أكتر عأجهزة حقيقية.
 
-When it is ready, `vixen-os-<version>.img.xz` and `SHA256SUMS.txt` will be on the [releases page](https://github.com/tareknahas85-star/Vixen-OS/releases/latest).
-أول ما يجهز، `vixen-os-<version>.img.xz` وملف `SHA256SUMS.txt` رح يكونوا بـ[صفحة الإصدارات](https://github.com/tareknahas85-star/Vixen-OS/releases/latest).
+The first test build, `Vixen-OS-0.1.0-rc1.img.xz` with `SHA256SUMS`, is on the [releases page](https://github.com/tareknahas85-star/Vixen-OS/releases/tag/v0.1.0-rc1) (pre-release).
+أول نسخة تجريبية `Vixen-OS-0.1.0-rc1.img.xz` مع ملف `SHA256SUMS` نازلة بـ[صفحة الإصدارات](https://github.com/tareknahas85-star/Vixen-OS/releases/tag/v0.1.0-rc1) (تجريبية).
 
 ---
 
@@ -54,7 +54,7 @@ It is a real install on the stick, not a live or test copy. The desktop is small
 
 ### Install (about 5 minutes)
 
-1. Download `vixen-os-<version>.img.xz` and its `.sha256` file from the releases page.
+1. Download `Vixen-OS-0.1.0-rc1.img.xz` and `SHA256SUMS` from the releases page.
 2. Use a USB stick of 16 GB or more. **Everything on it will be erased.** Any size works: the system grows to fill the stick on first boot.
 3. Write the image with [balenaEtcher](https://etcher.balena.io/) (it reads `.img.xz` directly), or with `xzcat` and `dd` on Linux.
 4. Boot the computer from the stick (usually F12, F10, Esc or Del at power-on, then pick the USB drive). If it does not boot, turn Secure Boot off in the computer's settings.
@@ -112,7 +112,7 @@ It is a real install on the stick, not a live or test copy. The desktop is small
 
 ### التنصيب (حوالي 5 دقايق)
 
-1. نزّل `vixen-os-<version>.img.xz` وملف `.sha256` من صفحة الإصدارات.
+1. نزّل `Vixen-OS-0.1.0-rc1.img.xz` وملف `SHA256SUMS` من صفحة الإصدارات.
 2. خد فلاشة 16 جيجا أو أكتر. **كل شي عليها رح ينمسح.** أي حجم بيزبط: النظام بيكبر ليملي الفلاشة أول تشغيل.
 3. اكتب الصورة بـ [balenaEtcher](https://etcher.balena.io/) (بيقرا `.img.xz` مباشرة)، أو بـ `xzcat` و`dd` عاللينكس.
 4. قلّع الكمبيوتر من الفلاشة (غالباً F12 أو F10 أو Esc أو Del وقت التشغيل، وبعدين اختار الفلاشة). إذا ما قلّع، طفّي Secure Boot من إعدادات الجهاز.
