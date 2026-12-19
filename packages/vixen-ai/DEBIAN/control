@@ -1,0 +1,12 @@
+Package: vixen-ai
+Version: 2.0.0~alpha1
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Tarek Nahas <tareknahas@live.com>
+Depends: python3, python3-gi, gir1.2-gtk-3.0, xdotool, wmctrl, scrot, curl, vixen-core, vixen-theme
+Description: Vixen OS v2 AI-native control plane powered by Gemini
+ Provides the privileged audited vixen-execd daemon, Google/Gemini auth bridge,
+ Super+Space glass Command HUD, autonomy mode switch (Full-Auto, Guarded,
+ Read-Only), Btrfs pre-task checkpointing, Kill Switch, and prompt-injection
+ protection.

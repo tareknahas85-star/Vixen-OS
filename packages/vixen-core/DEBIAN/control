@@ -1,0 +1,11 @@
+Package: vixen-core
+Version: 2.0.0~alpha1
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Tarek Nahas <tareknahas@live.com>
+Depends: systemd-zram-generator, btrfs-progs, cryptsetup, udev, rfkill, ufw, unattended-upgrades
+Description: Vixen OS v2 core tuning, Btrfs snapshot helpers, and Drive Guard
+ Portable Debian 13 foundation package containing flash-friendly sysctl/udev/
+ journald drop-ins, instant Btrfs checkpoint helpers, LUKS2 vault utilities,
+ host disk isolation policy, and kernel I/O error monitoring.

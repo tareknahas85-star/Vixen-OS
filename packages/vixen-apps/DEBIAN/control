@@ -1,0 +1,10 @@
+Package: vixen-apps
+Version: 2.0.0~alpha1
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Tarek Nahas <tareknahas@live.com>
+Depends: python3, python3-gi, gir1.2-gtk-3.0, polkitd, pkexec, vixen-core, vixen-theme
+Description: Vixen OS v2 native desktop applications
+ Unified Python/GTK applications for Vixen OS v2 including the First-Boot
+ Wizard, Vixen Control Center, profile/store manager, and Hardware Doctor UI.

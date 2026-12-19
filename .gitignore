@@ -4,9 +4,23 @@
 *.qcow2
 *.vmdk
 *.ppm
+*.deb
 buildkey
 buildkey.pub
 **/logs/
 shots/
 _shots/
 NUL
+dist/
+out/
+__pycache__/
+*.pyc
+.venv/
+
+# Local private workspace notes and drafts
+00-PROJECT-BRIEF.md
+README.ar.md
+_repodocs.tgz
+reference/
+Claude outputs/
+branding/options/
