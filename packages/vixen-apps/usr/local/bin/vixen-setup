@@ -199,8 +199,22 @@ class SetupWizard(Gtk.Window):
         ) + "\n"
 
         def worker() -> None:
+            is_firstboot_user = os.environ.get("USER") == "vixen-setup"
+            if not is_firstboot_user:
+                try:
+                    import pwd
+
+                    is_firstboot_user = pwd.getpwuid(os.getuid()).pw_name == "vixen-setup"
+                except Exception:
+                    is_firstboot_user = False
+
+            cmd = (
+                ["sudo", "-n", "/usr/local/sbin/vixen-setup-apply"]
+                if is_firstboot_user
+                else ["pkexec", "/usr/local/sbin/vixen-setup-apply"]
+            )
             proc = subprocess.Popen(
-                ["pkexec", "/usr/local/sbin/vixen-setup-apply"],
+                cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -218,6 +232,8 @@ class SetupWizard(Gtk.Window):
             rc = proc.wait()
             if rc == 0:
                 GLib.idle_add(status.set_text, "100% — Ready!")
+                if is_firstboot_user:
+                    subprocess.Popen(["sudo", "-n", "/usr/local/sbin/vixen-setup-apply", "--finish"])
                 GLib.timeout_add(1500, Gtk.main_quit)
             else:
                 GLib.idle_add(status.set_text, f"Error (exit {rc}) — check /var/log/vixen-setup.log")

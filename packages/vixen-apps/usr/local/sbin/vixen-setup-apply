@@ -5,6 +5,15 @@ set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "ERROR|Must run as root"; exit 1; }
 
+if [ "${1:-}" = "--finish" ]; then
+  rm -f /etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf /etc/sudoers.d/vixen-setup
+  if id vixen-setup >/dev/null 2>&1; then
+    passwd -l vixen-setup >/dev/null 2>&1 || true
+  fi
+  nohup sh -c 'sleep 2; systemctl restart lightdm.service' >/dev/null 2>&1 &
+  exit 0
+fi
+
 LOG="/var/log/vixen-setup.log"
 mkdir -p "$(dirname "$LOG")"
 exec 3>&1
@@ -69,7 +78,8 @@ if [ -n "$VDISK" ] && [ -b "$VDISK" ]; then
         printf '%s' "$LUKSPASS" | cryptsetup luksFormat --type luks2 --luks2-keyslots-size 1m --batch-mode --key-file=- "$VAULT_PART"
         VAULT_UUID="$(blkid -s UUID -o value "$VAULT_PART")"
         # Always include nofail,timeout=30 so a queued passphrase prompt never hangs systemctl stop.
-        echo "vixen_vault UUID=${VAULT_UUID} none luks,nofail,timeout=30" >> /etc/crypttab
+        touch /etc/crypttab
+        grep -q '^vixen_vault ' /etc/crypttab || echo "vixen_vault UUID=${VAULT_UUID} none luks,nofail,timeout=30" >> /etc/crypttab
         printf '%s' "$LUKSPASS" | cryptsetup open --type luks2 --key-file=- "$VAULT_PART" vixen_vault
         mkfs.ext4 -q -L vixen-vault -m 0 /dev/mapper/vixen_vault
         mkdir -p /mnt/vixen-vault

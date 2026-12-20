@@ -158,6 +158,12 @@ class TestRepoHygiene(unittest.TestCase):
         self.assertEqual(data["colors"]["accent"]["primary"], "#F15A24")
         self.assertEqual(data["colors"]["accent"]["cyan"], "#00B4D8")
 
+    def test_usb_stall_tuning_present(self):
+        sysctl_text = (REPO_ROOT / "packages/vixen-core/etc/sysctl.d/60-vixen.conf").read_text(encoding="utf-8")
+        self.assertIn("vm.dirty_bytes = 67108864", sysctl_text)
+        udev_text = (REPO_ROOT / "packages/vixen-core/etc/udev/rules.d/60-vixen-io.rules").read_text(encoding="utf-8")
+        self.assertIn('ATTR{queue/scheduler}="mq-deadline"', udev_text)
+
     def test_lf_only_line_endings(self):
         targets: list[Path] = []
         targets.extend((REPO_ROOT / "packages").rglob("*.sh"))

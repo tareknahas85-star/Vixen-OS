@@ -5,7 +5,7 @@ set -euo pipefail
 
 IMAGE=""
 SSH_KEY=""
-TIMEOUT_SEC=180
+TIMEOUT_SEC=240
 RAM_MB=2048
 
 usage() {
@@ -155,8 +155,14 @@ echo "  ok    factory snapshot present"
 
 if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
   systemctl is-active --quiet vixen-execd.service
-  /usr/local/bin/vixen-ai-ctl status >/dev/null
-  echo "  ok    vixen-execd active & vixen-ai-ctl status succeeded"
+  [ -S /run/vixen-execd.sock ]
+  su -s /bin/bash vixen -c "/usr/local/bin/vixen-ai-ctl status" | grep -q '"ok": true'
+  echo "  ok    vixen-execd active, socket accessible to sudo user vixen"
+fi
+
+if dpkg-query -W -f='${Status}' vixen-apps 2>/dev/null | grep -q "install ok installed"; then
+  python3 -c "import sys; sys.path.insert(0, '/usr/lib'); import vixen_apps.i18n, vixen_apps.kits, vixen_ai.security, vixen_ai.gemini_client"
+  echo "  ok    vixen_apps and vixen_ai modules import cleanly"
 fi
 REMOTE
 

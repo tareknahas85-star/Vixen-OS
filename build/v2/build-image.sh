@@ -232,16 +232,51 @@ if [ "$PROFILE" = "full" ]; then
   in_target apt-get install -y -q --no-install-recommends \
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
     python3-gi gir1.2-gtk-3.0 xdotool wmctrl scrot libnotify-bin dunst \
-    network-manager-gnome blueman pavucontrol \
+    network-manager-gnome blueman pavucontrol brightnessctl \
     wpasupplicant wireless-regdb iw rfkill \
     firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
     firmware-misc-nonfree firmware-amd-graphics amd64-microcode \
     pipewire-audio alsa-utils dbus-user-session xdg-user-dirs \
     ntfs-3g exfatprogs bluez firefox-esr firefox-esr-l10n-ar \
-    fonts-ibm-plex fonts-noto-core fonts-noto-color-emoji fonts-jetbrains-mono \
+    fonts-noto-core fonts-noto-color-emoji fonts-hosny-amiri \
     cups printer-driver-gutenprint
+
+  # Optional packages (not present in every archive section — install cleanly if offered).
+  for opt_pkg in \
+    fonts-ibm-plex fonts-jetbrains-mono \
+    intel-microcode firmware-intel-graphics firmware-intel-misc \
+    firmware-intel-sound firmware-mediatek firmware-nvidia-graphics; do
+    if in_target apt-cache show "$opt_pkg" >/dev/null 2>&1 \
+       && [ -n "$(in_target apt-cache policy "$opt_pkg" | awk '/Candidate:/{if($2!="(none)")print $2}')" ]; then
+      in_target apt-get install -y -q --no-install-recommends "$opt_pkg" || log "note: optional $opt_pkg not installed"
+    else
+      log "note: optional $opt_pkg not available in enabled sections"
+    fi
+  done
+
+  if [ -f "$MNT/etc/ufw/ufw.conf" ]; then
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$MNT/etc/ufw/ufw.conf"
+  fi
+  in_target systemctl enable ufw >/dev/null 2>&1 || true
+
   if [ -z "$DEBUG_PUBKEY" ]; then
     date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
+    log "Configuring first-boot autologin wizard (vixen-setup)"
+    if ! in_target id vixen-setup >/dev/null 2>&1; then
+      in_target useradd -m -s /bin/bash vixen-setup
+      in_target passwd -l vixen-setup >/dev/null 2>&1 || true
+    fi
+    mkdir -p "$MNT/etc/lightdm/lightdm.conf.d"
+    cat > "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf" <<'EOF'
+[Seat:*]
+autologin-user=vixen-setup
+autologin-user-timeout=0
+autologin-session=vixen-setup
+EOF
+    cat > "$MNT/etc/sudoers.d/vixen-setup" <<'EOF'
+vixen-setup ALL=(root) NOPASSWD: /usr/local/sbin/vixen-setup-apply
+EOF
+    chmod 0440 "$MNT/etc/sudoers.d/vixen-setup"
   fi
 fi
 
@@ -329,11 +364,22 @@ chk "initramfs policy is MODULES=most"           'grep -qs "^MODULES=most" "$MNT
 chk "machine-id is empty"                        '[ ! -s "$MNT/etc/machine-id" ]'
 chk "no swap entry in /etc/fstab"                '! grep -qsE "^[^#].*\sswap\s" "$MNT/etc/fstab"'
 chk "vixen-core installed via dpkg"              '[ "$(in_target dpkg-query -W -f="\${Status}" vixen-core 2>/dev/null)" = "install ok installed" ]'
+chk "dirty cache cap configured"                 'grep -qs "vm.dirty_bytes = 67108864" "$MNT/etc/sysctl.d/60-vixen.conf"'
+chk "fstrim.timer masked for USB safety"         '[ "$(readlink "$MNT/etc/systemd/system/fstrim.timer")" = /dev/null ]'
 if [ "$PROFILE" = "full" ]; then
   for p in vixen-theme vixen-apps vixen-ai; do
     chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
   done
+  for b in lightdm xfce4-session picom vixen-hud vixen-control vixen-setup vixen-execd firefox-esr; do
+    chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
+  done
   chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
+  if [ -z "$DEBUG_PUBKEY" ]; then
+    chk "first-boot flag present"                '[ -e "$MNT/etc/vixen-first-boot" ]'
+    chk "first-boot sudoers valid"               'in_target visudo -cf /etc/sudoers.d/vixen-setup >/dev/null'
+    chk "release: no openssh-server"             '[ "$(in_target dpkg-query -W -f="\${Status}" openssh-server 2>/dev/null)" != "install ok installed" ]'
+    chk "release: no debug user vixen"           '! in_target id vixen >/dev/null 2>&1'
+  fi
 fi
 chk "factory snapshot 0000-factory-base exists"  '[ -d "$MNT/.snapshots/0000-factory-base" ]'
 

@@ -1,0 +1,26 @@
+[global]
+    font = IBM Plex Sans Arabic 10
+    frame_width = 1
+    frame_color = "#1E355A"
+    corner_radius = 12
+    offset = 16x40
+    origin = top-right
+    width = (0, 380)
+    padding = 12
+    horizontal_padding = 14
+    separator_color = frame
+
+[urgency_low]
+    background = "#10233E"
+    foreground = "#A9BCD0"
+    frame_color = "#1E355A"
+
+[urgency_normal]
+    background = "#10233E"
+    foreground = "#FFFFFF"
+    frame_color = "#00B4D8"
+
+[urgency_critical]
+    background = "#10233E"
+    foreground = "#FFFFFF"
+    frame_color = "#F15A24"

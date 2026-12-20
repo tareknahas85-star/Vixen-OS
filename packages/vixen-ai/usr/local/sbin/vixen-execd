@@ -211,7 +211,15 @@ def serve(socket_path: str = SOCKET_PATH) -> int:
     handler = ExecDaemonHandler()
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(socket_path)
-    os.chmod(socket_path, 0o660)
+    if grp is not None:
+        try:
+            sudo_gid = grp.getgrnam("sudo").gr_gid
+            os.chown(socket_path, 0, sudo_gid)
+            os.chmod(socket_path, 0o660)
+        except KeyError:
+            os.chmod(socket_path, 0o666)
+    else:
+        os.chmod(socket_path, 0o666)
     srv.listen(8)
 
     def _handle_conn(conn: socket.socket) -> None:

@@ -1,4 +1,5 @@
 # Vixen OS: I/O queue tuning for portable USB and SD/MMC media only.
+# mq-deadline prevents reads from starving behind writes on slow flash media.
 # Host internal NVMe/SATA drives keep their own defaults untouched.
-ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_BUS}=="usb", ATTR{queue/rotational}="0", ATTR{queue/scheduler}="none", ATTR{queue/read_ahead_kb}="1024"
-ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]", ATTR{queue/rotational}="0", ATTR{queue/scheduler}="none", ATTR{queue/read_ahead_kb}="1024"
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_BUS}=="usb", ATTR{queue/rotational}="0", ATTR{queue/scheduler}="mq-deadline", ATTR{queue/read_ahead_kb}="1024"
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]", ATTR{queue/rotational}="0", ATTR{queue/scheduler}="mq-deadline", ATTR{queue/read_ahead_kb}="1024"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -195,7 +196,8 @@ class ControlCenter(Gtk.Window):
             if rem_pkgs:
                 cmds.append(f"apt-get remove -y {' '.join(rem_pkgs)}")
             if cmds:
-                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c '{'; '.join(cmds)}; read -r -p Done'"])
+                inner = "; ".join(cmds) + "; read -r -p Done"
+                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
 
         b_apply = Gtk.Button(label=tr("btn_apply", self.lang))
         b_apply.get_style_context().add_class("vixen-btn-primary")
