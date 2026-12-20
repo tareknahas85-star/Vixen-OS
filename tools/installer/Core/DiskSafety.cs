@@ -11,22 +11,38 @@ public sealed record UsbDriveInfo(
     int BusType,
     bool IsBoot,
     bool IsSystem,
-    string DriveLetters)
+    string DriveLetters,
+    bool IsRemovableMedia = false)
 {
     public double SizeGiB => SizeBytes / (1024.0 * 1024.0 * 1024.0);
     public string DevicePath => $@"\\.\PhysicalDrive{DiskNumber}";
 
     public override string ToString()
     {
+        var busLabel = BusType == DiskSafety.UsbBusType ? "USB" : "SD/Card";
         var letters = string.IsNullOrWhiteSpace(DriveLetters) ? "" : $" [{DriveLetters}]";
-        return $"Disk {DiskNumber}: {FriendlyName} ({SizeGiB:F1} GiB){letters}";
+        return $"Disk {DiskNumber}: {FriendlyName} ({SizeGiB:F1} GiB, {busLabel}){letters}";
     }
 }
 
 public static class DiskSafety
 {
+    public const int ScsiBusType = 1;
     public const int UsbBusType = 7;
-    public const long MinRecommendedBytes = 14_000_000_000L; // ~16 GB nominal USB stick
+    public const int SdBusType = 12;
+    public const int MmcBusType = 13;
+    public const long MinRecommendedBytes = 14_000_000_000L; // ~16 GB nominal USB/SD drive
+
+    public static bool IsAllowedRemovableBus(int busType, bool isRemovableMedia)
+    {
+        if (busType == UsbBusType || busType == SdBusType || busType == MmcBusType)
+            return true;
+        // Built-in laptop PCIe SD/microSD card readers (e.g. Realtek PCIE CardReader)
+        // report BusType=1 (SCSI) in MSFT_Disk with MediaType="Removable Media" in Win32_DiskDrive.
+        if (busType == ScsiBusType && isRemovableMedia)
+            return true;
+        return false;
+    }
 
     /// <summary>
     /// Enforces the mandatory non-negotiable safety gate before any raw write.
@@ -45,8 +61,8 @@ public static class DiskSafety
             return (false, $"Disk number changed ({disk.DiskNumber} != {expectedDiskNumber}). Refresh and try again.");
         if (disk.SizeBytes != expectedBytes)
             return (false, $"Disk size mismatch ({disk.SizeBytes} != {expectedBytes} bytes). Stopped for safety.");
-        if (disk.BusType != UsbBusType)
-            return (false, $"Disk {disk.DiskNumber} BusType={disk.BusType} is not USB (expected 7).");
+        if (!IsAllowedRemovableBus(disk.BusType, disk.IsRemovableMedia))
+            return (false, $"Disk {disk.DiskNumber} BusType={disk.BusType} (Removable={disk.IsRemovableMedia}) is not a supported USB/SD removable drive.");
         if (disk.IsBoot || disk.IsSystem)
             return (false, $"Disk {disk.DiskNumber} is marked Boot/System — refused.");
         if (enforceMinSize && disk.SizeBytes < MinRecommendedBytes)
@@ -83,6 +99,28 @@ public static class DiskSafety
             }
         }
 
+        var mediaByDisk = new Dictionary<int, (bool IsRemovable, string Model)>();
+        try
+        {
+            using var cimSearcher = new ManagementObjectSearcher(
+                @"\\.\root\cimv2",
+                "SELECT Index, MediaType, Model FROM Win32_DiskDrive");
+            foreach (ManagementObject wd in cimSearcher.Get())
+            {
+                try
+                {
+                    int idx = Convert.ToInt32(wd["Index"]);
+                    string media = (wd["MediaType"] ?? "").ToString();
+                    string model = (wd["Model"] ?? "").ToString().Trim();
+                    bool isRem = media.Contains("Removable", StringComparison.OrdinalIgnoreCase)
+                              && !media.Contains("Fixed", StringComparison.OrdinalIgnoreCase);
+                    mediaByDisk[idx] = (isRem, model);
+                }
+                catch { }
+            }
+        }
+        catch { }
+
         using var diskSearcher = new ManagementObjectSearcher(
             scope,
             new ObjectQuery("SELECT Number, FriendlyName, Size, BusType, IsBoot, IsSystem, IsOffline, IsReadOnly FROM MSFT_Disk"));
@@ -96,14 +134,20 @@ public static class DiskSafety
                 bool isSys = d["IsSystem"] != null && Convert.ToBoolean(d["IsSystem"]);
                 bool isRo = d["IsReadOnly"] != null && Convert.ToBoolean(d["IsReadOnly"]);
                 long size = Convert.ToInt64(d["Size"]);
-                string name = (d["FriendlyName"] ?? "USB Drive").ToString().Trim();
+                string name = (d["FriendlyName"] ?? "Removable Drive").ToString().Trim();
 
-                if (num <= 0 || bus != UsbBusType || isBoot || isSys || isRo || size <= 0)
+                mediaByDisk.TryGetValue(num, out var meta);
+                bool isRem = meta.IsRemovable;
+
+                if (num <= 0 || !IsAllowedRemovableBus(bus, isRem) || isBoot || isSys || isRo || size <= 0)
                     continue;
+
+                if (!string.IsNullOrWhiteSpace(meta.Model) && !name.Contains(meta.Model, StringComparison.OrdinalIgnoreCase))
+                    name = $"{meta.Model} ({name})";
 
                 lettersByDisk.TryGetValue(num, out var dlList);
                 string letters = dlList != null ? string.Join(", ", dlList) : "";
-                result.Add(new UsbDriveInfo(num, name, size, bus, isBoot, isSys, letters));
+                result.Add(new UsbDriveInfo(num, name, size, bus, isBoot, isSys, letters, isRem));
             }
             catch { }
         }

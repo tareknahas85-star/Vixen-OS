@@ -637,7 +637,7 @@ public sealed class MainForm : Form
 
         string text = e.Index >= 0
             ? _cmbDrives.Items[e.Index]?.ToString() ?? string.Empty
-            : T("ما في فلاشات USB موصولة...", "No USB drives detected...");
+            : T("ما في فلاشات USB أو كروت SD موصولة...", "No USB drives or SD cards detected...");
 
         var textBounds = Rectangle.Inflate(e.Bounds, -D(8), 0);
         TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
@@ -689,8 +689,8 @@ public sealed class MainForm : Form
         _stepLabels[2].Text = T("3. كتابة وتحقق", "3. Write & Verify");
         _stepLabels[3].Text = T("4. خلصنا!", "4. Done!");
         _lblDrivePrompt.Text = T(
-            "اختار فلاشة USB (16GB أو أكتر) — كل شي عليها رح ينمسح:",
-            "Select USB drive (16 GB or larger) — everything on it will be erased:");
+            "اختار فلاشة USB أو كرت ذاكرة SD (16GB أو أكتر) — كل شي عليها رح ينمسح:",
+            "Select USB drive or SD card (16 GB or larger) — everything on it will be erased:");
         _btnRefresh.Text = T("تحديث", "Refresh");
         _chkTestMedia.Text = T("فحص الفلاشة قبل الحرق (مقترح جداً)", "Test USB drive health before flashing (recommended)");
         _btnLocal.Text = T("ملف محلي (.img/.xz)", "Use local file...");
@@ -753,7 +753,7 @@ public sealed class MainForm : Form
             foreach (var d in drives) _cmbDrives.Items.Add(d);
             if (_cmbDrives.Items.Count > 0) _cmbDrives.SelectedIndex = 0;
             _cmbDrives.Invalidate();
-            AppendLog(T($"تم العثور على {drives.Count} فلاشة USB.", $"Found {drives.Count} USB drive(s)."));
+            AppendLog(T($"تم العثور على {drives.Count} فلاشة/كرت ذاكرة (USB/SD).", $"Found {drives.Count} removable drive(s) (USB/SD)."));
         }
         catch (Exception ex)
         {
@@ -780,7 +780,7 @@ public sealed class MainForm : Form
     {
         if (_cmbDrives.SelectedItem is not UsbDriveInfo drive)
         {
-            MessageBox.Show(this, T("وصل فلاشة USB أولاً واضغط تحديث.", "Plug in a USB drive and click Refresh."), "Vixen OS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, T("وصل فلاشة USB أو كرت ذاكرة SD أولاً واضغط تحديث.", "Plug in a USB drive or SD card and click Refresh."), "Vixen OS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 

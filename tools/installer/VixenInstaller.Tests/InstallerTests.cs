@@ -54,6 +54,36 @@ public class DiskSafetyTests
         var (ok, err) = DiskSafety.ValidateSafetyGate(d, 1, 31_666_995_200L);
         Assert.True(ok, err);
     }
+
+    [Fact]
+    public void AcceptsSdMmcAndRemovablePcieCardReader()
+    {
+        var sd = ValidUsb() with { BusType = DiskSafety.SdBusType, FriendlyName = "SD Card" };
+        Assert.True(DiskSafety.ValidateSafetyGate(sd, 1, sd.SizeBytes).Ok);
+
+        var mmc = ValidUsb() with { BusType = DiskSafety.MmcBusType, FriendlyName = "MMC Card" };
+        Assert.True(DiskSafety.ValidateSafetyGate(mmc, 1, mmc.SizeBytes).Ok);
+
+        var pcieReader = ValidUsb() with
+        {
+            BusType = DiskSafety.ScsiBusType,
+            IsRemovableMedia = true,
+            FriendlyName = "SDHC Card (Realtek PCIE CardReader)"
+        };
+        Assert.True(DiskSafety.ValidateSafetyGate(pcieReader, 1, pcieReader.SizeBytes).Ok);
+    }
+
+    [Fact]
+    public void RejectsFixedScsiDisk()
+    {
+        var fixedScsi = ValidUsb() with
+        {
+            BusType = DiskSafety.ScsiBusType,
+            IsRemovableMedia = false,
+            FriendlyName = "Internal SCSI Disk"
+        };
+        Assert.False(DiskSafety.ValidateSafetyGate(fixedScsi, 1, fixedScsi.SizeBytes).Ok);
+    }
 }
 
 public class ReleaseClientTests
