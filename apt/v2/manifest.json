@@ -1,31 +1,31 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612200833.fc29b93",
-  "commit": "fc29b93",
-  "published_at": "2026-12-20T08:33:34Z",
+  "version": "2.0.0~git202612200853.07abeef",
+  "commit": "07abeef",
+  "published_at": "2026-12-20T08:53:14Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612200833.fc29b93",
-      "filename": "vixen-ai_2.0.0~git202612200833.fc29b93_all.deb",
-      "sha256": "b23b6057966549c058480011ef0e0c8844ac9f4254eee69c35f089c19f189e06",
-      "size": 45960
+      "version": "2.0.0~git202612200853.07abeef",
+      "filename": "vixen-ai_2.0.0~git202612200853.07abeef_all.deb",
+      "sha256": "10e0aee54f71d810fa026cff69d241a3950f0cc898a195bdeaa4364634ecd64b",
+      "size": 45956
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612200833.fc29b93",
-      "filename": "vixen-apps_2.0.0~git202612200833.fc29b93_all.deb",
-      "sha256": "48533bc333acd1a7e8d587760bcf09445c068cfcfa5318d798aece58202e0d52",
-      "size": 32342
+      "version": "2.0.0~git202612200853.07abeef",
+      "filename": "vixen-apps_2.0.0~git202612200853.07abeef_all.deb",
+      "sha256": "7b7d832a5329fba50ad61e0dda83a740de8813543b1948367c223a2de07bace1",
+      "size": 32330
     },
     "vixen-core": {
-      "version": "2.0.0~git202612200833.fc29b93",
-      "filename": "vixen-core_2.0.0~git202612200833.fc29b93_all.deb",
-      "sha256": "709370490036aeea224515ed7e3f7bdac649352196685726e3b7c8084b7a6424",
+      "version": "2.0.0~git202612200853.07abeef",
+      "filename": "vixen-core_2.0.0~git202612200853.07abeef_all.deb",
+      "sha256": "e9aa620aed2cb2393fc334fbe915c940328d27e3235f721939675b2b589b0dac",
       "size": 36222
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612200833.fc29b93",
-      "filename": "vixen-theme_2.0.0~git202612200833.fc29b93_all.deb",
-      "sha256": "1a2283333dab2859ffc4d48857d991411247115bb79a5fbc189c9d4b306e7a13",
+      "version": "2.0.0~git202612200853.07abeef",
+      "filename": "vixen-theme_2.0.0~git202612200853.07abeef_all.deb",
+      "sha256": "577134286c756db972adee4eb626fe959a57784a1e6cdaf00bce5d198bc3611a",
       "size": 242754
     }
   }
