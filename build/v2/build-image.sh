@@ -234,7 +234,7 @@ if [ "$PROFILE" = "full" ]; then
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
-    librsvg2-common policykit-1-gnome \
+    librsvg2-common mate-polkit \
     python3-gi gir1.2-gtk-3.0 xdotool wmctrl scrot libnotify-bin dunst \
     network-manager-gnome blueman pavucontrol brightnessctl \
     wpasupplicant wireless-regdb iw rfkill \
