@@ -172,7 +172,7 @@ printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"
 chmod +x "$MNT/usr/sbin/policy-rc.d"
 
 in_target() {
-  chroot "$MNT" /usr/bin/env DEBIAN_FRONTEND=noninteractive LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
+  chroot "$MNT" /usr/bin/env DEBIAN_FRONTEND=noninteractive LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
 }
 
 # Write /etc/fstab with UUIDs and Btrfs zstd:3 subvolumes.
@@ -371,7 +371,7 @@ if [ "$PROFILE" = "full" ]; then
     chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
   done
   for b in lightdm xfce4-session picom vixen-hud vixen-control vixen-setup vixen-execd firefox-esr; do
-    chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
+    chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/bin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
   done
   chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
   if [ -z "$DEBUG_PUBKEY" ]; then
