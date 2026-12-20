@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Vixen OS v2.0 — First-Boot Privileged Setup Backend.
+# Reads key=value pairs from stdin and emits "PERCENT|MESSAGE" progress lines.
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "ERROR|Must run as root"; exit 1; }
+
+LOG="/var/log/vixen-setup.log"
+mkdir -p "$(dirname "$LOG")"
+exec 3>&1
+progress() { echo "$1|$2" >&3; echo "[$(date -u +%FT%TZ)] $1% $2" >> "$LOG"; }
+
+USERNAME=""
+PASSWORD=""
+TZ="UTC"
+LANGSEL="en"
+ENCRYPT="no"
+LUKSPASS=""
+AI_PROVIDER="offline_local"
+AI_KEY=""
+
+while IFS='=' read -r k v; do
+  case "$k" in
+    USERNAME) USERNAME="$v" ;;
+    PASSWORD) PASSWORD="$v" ;;
+    TZ) TZ="$v" ;;
+    LANGSEL) LANGSEL="$v" ;;
+    ENCRYPT) ENCRYPT="$v" ;;
+    LUKSPASS) LUKSPASS="$v" ;;
+    AI_PROVIDER) AI_PROVIDER="$v" ;;
+    AI_KEY) AI_KEY="$v" ;;
+  esac
+done
+
+[[ "$USERNAME" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || { echo "ERROR|Invalid username"; exit 1; }
+[ "${#PASSWORD}" -ge 6 ] || { echo "ERROR|Password must be at least 6 characters"; exit 1; }
+
+progress 10 "Configuring language and time zone"
+if [ "$LANGSEL" = "ar" ]; then
+  echo "LANG=ar_SY.UTF-8" > /etc/default/locale
+else
+  echo "LANG=en_US.UTF-8" > /etc/default/locale
+fi
+if [ -n "$TZ" ] && [ -e "/usr/share/zoneinfo/$TZ" ]; then
+  timedatectl set-timezone "$TZ" 2>/dev/null || ln -sf "/usr/share/zoneinfo/$TZ" /etc/localtime
+fi
+
+progress 30 "Creating user account ($USERNAME)"
+if ! id "$USERNAME" >/dev/null 2>&1; then
+  useradd -m -s /bin/bash -G sudo,netdev,audio,video,plugdev,bluetooth "$USERNAME"
+fi
+printf '%s:%s\n' "$USERNAME" "$PASSWORD" | chpasswd
+
+# Storage expansion / optional LUKS2 vault creation on remaining drive space.
+progress 50 "Preparing drive storage"
+VDISK="$(/usr/local/sbin/vixen-host-guard vixen-disk 2>/dev/null || true)"
+if [ -n "$VDISK" ] && [ -b "$VDISK" ]; then
+  sgdisk -e "$VDISK" >/dev/null 2>&1 || true
+  if [ "$ENCRYPT" = "yes" ] && [ "${#LUKSPASS}" -ge 8 ] && [ ! -b /dev/disk/by-partlabel/vixen-vault ]; then
+    # Check free unallocated space (create p4 only if >= 2 GiB free).
+    FREE_KB="$(parted -ms "$VDISK" unit KiB print free 2>/dev/null | awk -F: '/free/{gsub("KiB","",$4); last=$4} END{print int(last+0)}')"
+    if [ "${FREE_KB:-0}" -ge 2097152 ]; then
+      progress 62 "Creating encrypted LUKS2 vault (vixen-vault)"
+      sgdisk -n4:0:0 -t4:8300 -c4:vixen-vault "$VDISK" >/dev/null 2>&1 || true
+      partprobe "$VDISK" 2>/dev/null || true
+      udevadm settle || sleep 1
+      VAULT_PART="$(blkid -t PARTLABEL=vixen-vault -o device 2>/dev/null | head -n 1 || true)"
+      if [ -n "$VAULT_PART" ] && [ -b "$VAULT_PART" ]; then
+        printf '%s' "$LUKSPASS" | cryptsetup luksFormat --type luks2 --luks2-keyslots-size 1m --batch-mode --key-file=- "$VAULT_PART"
+        VAULT_UUID="$(blkid -s UUID -o value "$VAULT_PART")"
+        # Always include nofail,timeout=30 so a queued passphrase prompt never hangs systemctl stop.
+        echo "vixen_vault UUID=${VAULT_UUID} none luks,nofail,timeout=30" >> /etc/crypttab
+        printf '%s' "$LUKSPASS" | cryptsetup open --type luks2 --key-file=- "$VAULT_PART" vixen_vault
+        mkfs.ext4 -q -L vixen-vault -m 0 /dev/mapper/vixen_vault
+        mkdir -p /mnt/vixen-vault
+        mount -o noatime /dev/mapper/vixen_vault /mnt/vixen-vault
+        install -d -m 0700 /mnt/vixen-vault/.vixen-secrets
+        chown "$USERNAME:$USERNAME" /mnt/vixen-vault
+      fi
+    fi
+  fi
+  # Grow Btrfs root partition safely if space remains.
+  ROOT_PART="${VDISK}3"
+  [[ "$VDISK" == *nvme* || "$VDISK" == *mmcblk* ]] && ROOT_PART="${VDISK}p3"
+  if [ -b "$ROOT_PART" ] && [ "$ENCRYPT" != "yes" ]; then
+    growpart "$VDISK" 3 >/dev/null 2>&1 || true
+    btrfs filesystem resize max / >/dev/null 2>&1 || true
+  fi
+fi
+
+progress 78 "Saving Vixen AI configuration"
+mkdir -p /etc/vixen
+cat > /etc/vixen/ai-config.json <<EOF
+{
+  "mode": "guarded",
+  "provider": "${AI_PROVIDER}",
+  "model": "gemini-2.5-flash",
+  "auto_snapshot": true,
+  "local_llm_url": "http://127.0.0.1:8080/v1/chat/completions"
+}
+EOF
+if [ "$AI_PROVIDER" = "gemini_api" ] && [ -n "$AI_KEY" ]; then
+  if mountpoint -q /mnt/vixen-vault; then
+    SECRET_PATH="/mnt/vixen-vault/.vixen-secrets/gemini.json"
+  else
+    install -d -m 0700 -o "$USERNAME" -g "$USERNAME" "/home/$USERNAME/.config/vixen-ai"
+    SECRET_PATH="/home/$USERNAME/.config/vixen-ai/secrets.json"
+  fi
+  python3 - "$SECRET_PATH" "$AI_KEY" <<'PY'
+import json, os, sys
+path, key = sys.argv[1], sys.argv[2]
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump({"api_key": key}, fh)
+os.chmod(path, 0o600)
+PY
+  chown "$USERNAME:$USERNAME" "$SECRET_PATH" 2>/dev/null || true
+fi
+
+progress 92 "Creating post-setup Btrfs checkpoint"
+if [ -x /usr/local/sbin/vixen-snapshot ]; then
+  /usr/local/sbin/vixen-snapshot create --manual "post-first-boot" >/dev/null 2>&1 || true
+fi
+
+rm -f /etc/vixen-first-boot
+progress 100 "Setup complete"

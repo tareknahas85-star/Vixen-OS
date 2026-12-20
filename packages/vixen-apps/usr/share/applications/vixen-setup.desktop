@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen First-Boot Setup
+Name[ar]=تجهيز Vixen لأول مرة
+Comment=Configure language, user account, encrypted vault, and Gemini AI
+Exec=/usr/local/bin/vixen-setup
+Icon=system-software-install
+Terminal=false
+Categories=Settings;System;

@@ -1,0 +1,77 @@
+{
+  "version": "2.0.0-alpha1",
+  "kits": [
+    {
+      "id": "daily-office",
+      "category": "daily",
+      "name_en": "LibreOffice Suite",
+      "name_ar": "ليبر أوفيس",
+      "desc_en": "Documents, spreadsheets and presentations",
+      "desc_ar": "مستندات وجداول وعروض تقديمية",
+      "packages": ["libreoffice"]
+    },
+    {
+      "id": "daily-vlc",
+      "category": "daily",
+      "name_en": "VLC Media Player",
+      "name_ar": "مشغّل الفيديو VLC",
+      "desc_en": "Plays almost every audio and video format",
+      "desc_ar": "بيشغّل كل صيغ الفيديو والصوت تقريباً",
+      "packages": ["vlc"]
+    },
+    {
+      "id": "daily-gimp",
+      "category": "daily",
+      "name_en": "GIMP Image Editor",
+      "name_ar": "محرر الصور GIMP",
+      "desc_en": "Full image editing and retouching",
+      "desc_ar": "تعديل الصور والتصميم",
+      "packages": ["gimp"]
+    },
+    {
+      "id": "daily-thunderbird",
+      "category": "daily",
+      "name_en": "Thunderbird Mail",
+      "name_ar": "إيميل Thunderbird",
+      "desc_en": "Desktop email and calendar client",
+      "desc_ar": "برنامج إيميل وتقويم",
+      "packages": ["thunderbird"]
+    },
+    {
+      "id": "kit-devops",
+      "category": "devops",
+      "name_en": "DevOps Kit",
+      "name_ar": "باقة DevOps",
+      "desc_en": "git, curl, jq, tmux, podman, ansible, ssh client, python3-venv",
+      "desc_ar": "أدوات التطوير والتشغيل: git وpodman وansible وغيرها",
+      "packages": ["git", "curl", "jq", "tmux", "podman", "ansible", "openssh-client", "python3-venv"]
+    },
+    {
+      "id": "kit-privacy",
+      "category": "privacy",
+      "name_en": "Privacy & Security Kit",
+      "name_ar": "باقة الخصوصية والأمان",
+      "desc_en": "WireGuard, Tor, KeePassXC, Nmap",
+      "desc_ar": "VPN WireGuard، متصفح/شبكة Tor، KeePassXC، Nmap",
+      "packages": ["wireguard-tools", "tor", "keepassxc", "nmap"]
+    },
+    {
+      "id": "kit-rescue",
+      "category": "rescue",
+      "name_en": "PC Rescue Kit",
+      "name_ar": "باقة إنقاذ الأجهزة",
+      "desc_en": "GParted, TestDisk, Smartmontools, NVMe CLI, Partclone",
+      "desc_ar": "أدوات فحص وإنقاذ الأقراص والأجهزة المعطّلة",
+      "packages": ["gparted", "testdisk", "smartmontools", "nvme-cli", "partclone"]
+    },
+    {
+      "id": "kit-offline-ai",
+      "category": "offline_ai",
+      "name_en": "Offline Local AI (Metadata)",
+      "name_ar": "ذكاء اصطناعي محلي بدون نت",
+      "desc_en": "Optional llama.cpp runtime; models live inside vixen-vault",
+      "desc_ar": "تشغيل اختياري لنماذج محلية صغيرة داخل الخزنة المشفّرة",
+      "packages": ["build-essential", "cmake"]
+    }
+  ]
+}

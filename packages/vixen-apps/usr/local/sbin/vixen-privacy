@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Vixen OS v2.0 — Privacy Mode Toggle.
+# Randomizes MAC addresses, sets a generic transient hostname, disables Bluetooth,
+# and stops network printing while active.
+set -euo pipefail
+
+NM_DROPIN="/etc/NetworkManager/conf.d/80-vixen-privacy.conf"
+FLAG_FILE="/run/vixen-privacy-active"
+
+die() { echo "FATAL: $*" >&2; exit 1; }
+
+cmd_on() {
+  [ "$(id -u)" -eq 0 ] || die "must run as root"
+  mkdir -p "$(dirname "$NM_DROPIN")"
+  cat > "$NM_DROPIN" <<'EOF'
+# Vixen OS Privacy Mode: randomize MAC addresses on untrusted networks.
+[device]
+wifi.scan-rand-mac-address=yes
+
+[connection]
+wifi.cloned-mac-address=random
+ethernet.cloned-mac-address=random
+EOF
+  hostnamectl set-hostname --transient pc-workstation 2>/dev/null || hostname pc-workstation 2>/dev/null || true
+  command -v rfkill >/dev/null 2>&1 && rfkill block bluetooth 2>/dev/null || true
+  systemctl stop cups.service 2>/dev/null || true
+  systemctl reload NetworkManager 2>/dev/null || true
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$FLAG_FILE"
+  echo "Privacy mode ON"
+}
+
+cmd_off() {
+  [ "$(id -u)" -eq 0 ] || die "must run as root"
+  rm -f "$NM_DROPIN" "$FLAG_FILE"
+  if [ -f /etc/hostname ]; then
+    orig="$(tr -d '[:space:]' < /etc/hostname)"
+    [ -n "$orig" ] && { hostnamectl set-hostname --transient "$orig" 2>/dev/null || hostname "$orig" 2>/dev/null || true; }
+  fi
+  command -v rfkill >/dev/null 2>&1 && rfkill unblock bluetooth 2>/dev/null || true
+  systemctl reload NetworkManager 2>/dev/null || true
+  echo "Privacy mode OFF"
+}
+
+cmd_status() {
+  local active=false
+  [ -f "$FLAG_FILE" ] && active=true
+  if [ "${1:-}" = "--json" ]; then
+    printf '{"active":%s,"flag_file":"%s"}\n' "$active" "$FLAG_FILE"
+  else
+    echo "privacy_mode=$active"
+  fi
+}
+
+case "${1:-status}" in
+  on) cmd_on ;;
+  off) cmd_off ;;
+  status) shift; cmd_status "$@" ;;
+  *) echo "Usage: vixen-privacy {on | off | status [--json]}" >&2; exit 2 ;;
+esac

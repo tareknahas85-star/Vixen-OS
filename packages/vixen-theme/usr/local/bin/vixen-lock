@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Vixen OS v2.0 — Screen Lock (+ optional Vault auto-lock).
+set -euo pipefail
+
+if command -v xfce4-screensaver-command >/dev/null 2>&1; then
+  xfce4-screensaver-command -l 2>/dev/null || true
+elif command -v xflock4 >/dev/null 2>&1; then
+  xflock4 2>/dev/null || true
+elif command -v i3lock >/dev/null 2>&1; then
+  i3lock -c 0B192C 2>/dev/null || true
+fi
+
+if [ -f /etc/vixen/vault-autolock ] || [ -f "${HOME}/.config/vixen/vault-autolock" ]; then
+  if command -v pkexec >/dev/null 2>&1 && [ -x /usr/local/sbin/vixen-vault ]; then
+    pkexec /usr/local/sbin/vixen-vault auto-lock >/dev/null 2>&1 || true
+  fi
+fi

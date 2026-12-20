@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Control Center
+Name[ar]=مركز تحكم Vixen
+Comment=Manage Vixen OS v2, AI modes, Vault, Snapshots, Store, and Hardware Doctor
+Exec=/usr/local/bin/vixen-control
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;

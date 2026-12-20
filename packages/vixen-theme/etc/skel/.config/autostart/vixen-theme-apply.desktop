@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Theme Apply
+Comment=Apply Vixen OS v2 visual identity and shortcuts on first login
+Exec=/usr/local/bin/vixen-theme-apply --once
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

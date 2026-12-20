@@ -1,0 +1,12 @@
+// Allow sudo group members to invoke Vixen OS administrative helpers cleanly via pkexec.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.policykit.exec" && subject.isInGroup("sudo")) {
+        var cmd = action.lookup("program");
+        if (cmd === "/usr/local/sbin/vixen-vault" ||
+            cmd === "/usr/local/sbin/vixen-snapshot" ||
+            cmd === "/usr/local/sbin/vixen-privacy" ||
+            cmd === "/usr/local/sbin/vixen-setup-apply") {
+            return polkit.Result.AUTH_ADMIN_KEEP;
+        }
+    }
+});

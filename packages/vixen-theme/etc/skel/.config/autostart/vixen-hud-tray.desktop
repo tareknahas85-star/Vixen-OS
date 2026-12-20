@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen AI HUD Tray
+Comment=Status tray and quick toggle for Vixen AI
+Exec=/usr/local/bin/vixen-hud --tray
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

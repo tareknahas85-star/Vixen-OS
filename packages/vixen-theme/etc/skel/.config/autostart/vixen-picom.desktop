@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Picom Compositor
+Comment=Lightweight glass corners and subtle shadows
+Exec=picom --config /etc/skel/.config/picom/picom.conf -b
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

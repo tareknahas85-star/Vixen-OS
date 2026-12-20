@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.0 — First-Boot Setup Wizard (Python 3 + GTK3)."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, "/usr/lib")
+from vixen_apps.i18n import is_rtl, tr  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+
+
+def load_vixen_css() -> None:
+    if os.path.exists(CSS_PATH):
+        provider = Gtk.CssProvider()
+        provider.load_from_path(CSS_PATH)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+
+class SetupWizard(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(title="Vixen OS v2 Setup")
+        self.set_default_size(680, 520)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.get_style_context().add_class("vixen-window")
+        self.lang = "ar"
+        self.step = 0
+        self.data = {
+            "USERNAME": "",
+            "PASSWORD": "",
+            "TZ": "Asia/Damascus",
+            "ENCRYPT": "yes",
+            "LUKSPASS": "",
+            "AI_PROVIDER": "gemini_cli_oauth",
+            "AI_KEY": "",
+        }
+        self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.root_box.set_border_width(24)
+        self.add(self.root_box)
+        self.render()
+
+    def _timeline(self) -> Gtk.Box:
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        bar.set_halign(Gtk.Align.CENTER)
+        labels = ["step_lang", "step_account", "step_vault", "step_ai", "step_apply"]
+        for idx, key in enumerate(labels):
+            node = Gtk.Label(label="●" if idx <= self.step else "○")
+            node.get_style_context().add_class("vixen-phase-node")
+            if idx < self.step:
+                node.get_style_context().add_class("done")
+            elif idx == self.step:
+                node.get_style_context().add_class("active")
+            lbl = Gtk.Label(label=tr(key, self.lang))
+            lbl.get_style_context().add_class("vixen-caption")
+            bar.pack_start(node, False, False, 0)
+            bar.pack_start(lbl, False, False, 4)
+        return bar
+
+    def render(self) -> None:
+        for child in self.root_box.get_children():
+            self.root_box.remove(child)
+        self.set_default_direction(Gtk.TextDirection.RTL if is_rtl(self.lang) else Gtk.TextDirection.LTR)
+        self.set_title(tr("wizard_title", self.lang))
+
+        self.root_box.pack_start(self._timeline(), False, False, 0)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        card.get_style_context().add_class("vixen-card")
+        self.root_box.pack_start(card, True, True, 0)
+
+        if self.step == 0:
+            self._build_lang_step(card)
+        elif self.step == 1:
+            self._build_account_step(card)
+        elif self.step == 2:
+            self._build_vault_step(card)
+        elif self.step == 3:
+            self._build_ai_step(card)
+        else:
+            self._build_apply_step(card)
+        self.show_all()
+
+    def _build_lang_step(self, box: Gtk.Box) -> None:
+        t = Gtk.Label(label=tr("welcome_heading", self.lang))
+        t.get_style_context().add_class("vixen-title")
+        s = Gtk.Label(label=tr("choose_lang", self.lang))
+        s.get_style_context().add_class("vixen-caption")
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        btns.set_halign(Gtk.Align.CENTER)
+        b_ar = Gtk.Button(label="العربية (شامي)")
+        b_en = Gtk.Button(label="English")
+        b_ar.get_style_context().add_class("vixen-btn-primary")
+        b_ar.connect("clicked", lambda *_: self._pick_lang("ar"))
+        b_en.connect("clicked", lambda *_: self._pick_lang("en"))
+        btns.pack_start(b_ar, False, False, 0)
+        btns.pack_start(b_en, False, False, 0)
+        box.pack_start(t, False, False, 16)
+        box.pack_start(s, False, False, 0)
+        box.pack_start(btns, False, False, 20)
+
+    def _pick_lang(self, lang: str) -> None:
+        self.lang = lang
+        self.data["TZ"] = "Asia/Damascus" if lang == "ar" else "UTC"
+        self.step = 1
+        self.render()
+
+    def _build_account_step(self, box: Gtk.Box) -> None:
+        h = Gtk.Label(label=tr("account_heading", self.lang))
+        h.get_style_context().add_class("vixen-heading")
+        box.pack_start(h, False, False, 0)
+
+        u = Gtk.Entry(placeholder_text=tr("username", self.lang), text=self.data["USERNAME"])
+        p1 = Gtk.Entry(placeholder_text=tr("password", self.lang))
+        p1.set_visibility(False)
+        p2 = Gtk.Entry(placeholder_text=tr("password_repeat", self.lang))
+        p2.set_visibility(False)
+        tz = Gtk.Entry(placeholder_text=tr("timezone", self.lang), text=self.data["TZ"])
+        err = Gtk.Label(label="")
+        for w in (u, p1, p2, tz, err):
+            box.pack_start(w, False, False, 0)
+
+        def on_next(_btn):
+            if len(p1.get_text()) < 6 or p1.get_text() != p2.get_text():
+                err.set_text("Passwords must match and be 6+ chars / كلمتين السر غير متطابقتين")
+                return
+            self.data["USERNAME"] = u.get_text().strip()
+            self.data["PASSWORD"] = p1.get_text()
+            self.data["TZ"] = tz.get_text().strip() or "UTC"
+            self.step = 2
+            self.render()
+
+        self._nav_buttons(box, on_next)
+
+    def _build_vault_step(self, box: Gtk.Box) -> None:
+        h = Gtk.Label(label=tr("vault_heading", self.lang))
+        h.get_style_context().add_class("vixen-heading")
+        d = Gtk.Label(label=tr("vault_desc", self.lang))
+        d.set_line_wrap(True)
+        chk = Gtk.CheckButton(label=tr("vault_enable", self.lang))
+        chk.set_active(self.data["ENCRYPT"] == "yes")
+        lp = Gtk.Entry(placeholder_text=tr("vault_pass", self.lang))
+        lp.set_visibility(False)
+        for w in (h, d, chk, lp):
+            box.pack_start(w, False, False, 0)
+
+        def on_next(_btn):
+            self.data["ENCRYPT"] = "yes" if chk.get_active() else "no"
+            self.data["LUKSPASS"] = lp.get_text()
+            self.step = 3
+            self.render()
+
+        self._nav_buttons(box, on_next)
+
+    def _build_ai_step(self, box: Gtk.Box) -> None:
+        h = Gtk.Label(label=tr("ai_heading", self.lang))
+        h.get_style_context().add_class("vixen-heading")
+        d = Gtk.Label(label=tr("ai_desc", self.lang))
+        d.set_line_wrap(True)
+        r_oauth = Gtk.RadioButton.new_with_label_from_widget(None, tr("ai_provider_oauth", self.lang))
+        r_api = Gtk.RadioButton.new_with_label_from_widget(r_oauth, tr("ai_provider_api", self.lang))
+        r_off = Gtk.RadioButton.new_with_label_from_widget(r_oauth, tr("ai_provider_offline", self.lang))
+        key_entry = Gtk.Entry(placeholder_text=tr("ai_key_label", self.lang))
+        key_entry.set_visibility(False)
+        for w in (h, d, r_oauth, r_api, key_entry, r_off):
+            box.pack_start(w, False, False, 0)
+
+        def on_next(_btn):
+            if r_api.get_active():
+                self.data["AI_PROVIDER"] = "gemini_api"
+            elif r_off.get_active():
+                self.data["AI_PROVIDER"] = "offline_local"
+            else:
+                self.data["AI_PROVIDER"] = "gemini_cli_oauth"
+            self.data["AI_KEY"] = key_entry.get_text().strip()
+            self.step = 4
+            self.render()
+
+        self._nav_buttons(box, on_next, next_label=tr("btn_finish", self.lang))
+
+    def _build_apply_step(self, box: Gtk.Box) -> None:
+        pb = Gtk.ProgressBar()
+        status = Gtk.Label(label="...")
+        status.get_style_context().add_class("vixen-heading")
+        box.pack_start(status, False, False, 12)
+        box.pack_start(pb, False, False, 12)
+
+        payload = "\n".join(
+            f"{k}={v}"
+            for k, v in {**self.data, "LANGSEL": self.lang}.items()
+        ) + "\n"
+
+        def worker() -> None:
+            proc = subprocess.Popen(
+                ["pkexec", "/usr/local/sbin/vixen-setup-apply"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            assert proc.stdin and proc.stdout
+            proc.stdin.write(payload)
+            proc.stdin.close()
+            for line in proc.stdout:
+                line = line.strip()
+                if "|" in line and line.split("|", 1)[0].isdigit():
+                    pct_s, msg = line.split("|", 1)
+                    GLib.idle_add(pb.set_fraction, int(pct_s) / 100.0)
+                    GLib.idle_add(status.set_text, f"{pct_s}% — {msg}")
+            rc = proc.wait()
+            if rc == 0:
+                GLib.idle_add(status.set_text, "100% — Ready!")
+                GLib.timeout_add(1500, Gtk.main_quit)
+            else:
+                GLib.idle_add(status.set_text, f"Error (exit {rc}) — check /var/log/vixen-setup.log")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _nav_buttons(self, box: Gtk.Box, on_next, next_label: str | None = None) -> None:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        row.set_halign(Gtk.Align.END)
+        b_back = Gtk.Button(label=tr("btn_back", self.lang))
+        b_back.connect("clicked", lambda *_: (setattr(self, "step", max(0, self.step - 1)), self.render()))
+        b_next = Gtk.Button(label=next_label or tr("btn_next", self.lang))
+        b_next.get_style_context().add_class("vixen-btn-primary")
+        b_next.connect("clicked", on_next)
+        row.pack_start(b_back, False, False, 0)
+        row.pack_start(b_next, False, False, 0)
+        box.pack_end(row, False, False, 0)
+
+
+def main() -> int:
+    load_vixen_css()
+    win = SetupWizard()
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

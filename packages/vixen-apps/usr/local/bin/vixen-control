@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.0 — Unified Control Center (Python 3 + GTK3)."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/lib")
+from vixen_apps.i18n import detect_lang, is_rtl, tr  # noqa: E402
+from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+
+
+def load_css() -> None:
+    if os.path.exists(CSS_PATH):
+        p = Gtk.CssProvider()
+        p.load_from_path(CSS_PATH)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+
+def run_text(cmd: list[str]) -> str:
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+
+class ControlCenter(Gtk.Window):
+    def __init__(self) -> None:
+        self.lang = detect_lang()
+        super().__init__(title=tr("app_title", self.lang))
+        self.set_default_size(940, 620)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_default_direction(Gtk.TextDirection.RTL if is_rtl(self.lang) else Gtk.TextDirection.LTR)
+        self.get_style_context().add_class("vixen-window")
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        outer.set_border_width(14)
+        self.add(outer)
+
+        self.sidebar = Gtk.ListBox()
+        self.sidebar.set_size_request(230, -1)
+        self.sidebar.get_style_context().add_class("vixen-card")
+        outer.pack_start(self.sidebar, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        outer.pack_start(self.stack, True, True, 0)
+
+        pages = [
+            ("overview", "nav_overview", self._page_overview()),
+            ("ai", "nav_ai", self._page_ai()),
+            ("vault", "nav_vault", self._page_vault()),
+            ("snapshots", "nav_snapshots", self._page_snapshots()),
+            ("doctor", "nav_doctor", self._page_doctor()),
+            ("store", "nav_store", self._page_store()),
+            ("display", "nav_display", self._page_display()),
+        ]
+        self._page_ids = [p[0] for p in pages]
+        for pid, label_key, widget in pages:
+            row = Gtk.ListBoxRow()
+            lbl = Gtk.Label(label=tr(label_key, self.lang), xalign=0.0 if not is_rtl(self.lang) else 1.0)
+            row.add(lbl)
+            self.sidebar.add(row)
+            self.stack.add_named(widget, pid)
+
+        self.sidebar.connect("row-selected", self._on_nav)
+        self.sidebar.select_row(self.sidebar.get_row_at_index(0))
+
+    def _on_nav(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        if row is not None:
+            self.stack.set_visible_child_name(self._page_ids[row.get_index()])
+
+    def _card(self, title_key: str) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.get_style_context().add_class("vixen-card")
+        h = Gtk.Label(label=tr(title_key, self.lang), xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        h.get_style_context().add_class("vixen-heading")
+        box.pack_start(h, False, False, 0)
+        return box
+
+    def _page_overview(self) -> Gtk.Box:
+        box = self._card("nav_overview")
+        status_text = tr("drive_healthy", self.lang)
+        dg_path = Path("/run/vixen-drive-guard.json")
+        if dg_path.exists():
+            try:
+                dg = json.loads(dg_path.read_text(encoding="utf-8"))
+                st = dg.get("status", "healthy")
+                status_text = tr(f"drive_{st}", self.lang)
+            except Exception:
+                pass
+        box.pack_start(Gtk.Label(label=status_text, xalign=0.0), False, False, 0)
+        df_out = run_text(["df", "-h", "/"])
+        lbl_df = Gtk.Label(label=df_out or "Btrfs root mounted", xalign=0.0)
+        lbl_df.get_style_context().add_class("vixen-caption")
+        box.pack_start(lbl_df, False, False, 0)
+        return box
+
+    def _page_ai(self) -> Gtk.Box:
+        box = self._card("nav_ai")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for mode, label_key, css_cls in [
+            ("full_auto", "mode_full_auto", "vixen-btn-primary"),
+            ("guarded", "mode_guarded", ""),
+            ("read_only", "mode_read_only", "vixen-btn-cyan"),
+        ]:
+            b = Gtk.Button(label=tr(label_key, self.lang))
+            if css_cls:
+                b.get_style_context().add_class(css_cls)
+            b.connect("clicked", lambda _b, m=mode: subprocess.Popen(["/usr/local/bin/vixen-ai-ctl", "mode", m]))
+            row.pack_start(b, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        audit_tv = Gtk.TextView(editable=False)
+        audit_tv.get_buffer().set_text(run_text(["/usr/local/bin/vixen-ai-ctl", "audit", "--tail", "15"]))
+        box.pack_start(audit_tv, True, True, 0)
+        return box
+
+    def _page_vault(self) -> Gtk.Box:
+        box = self._card("nav_vault")
+        status = Gtk.Label(label=run_text(["/usr/local/sbin/vixen-vault", "status"]) or "unknown", xalign=0.0)
+        box.pack_start(status, False, False, 0)
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_unlock = Gtk.Button(label=tr("btn_unlock", self.lang))
+        b_unlock.get_style_context().add_class("vixen-btn-primary")
+        b_unlock.connect("clicked", lambda *_: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-vault", "unlock"]))
+        b_lock = Gtk.Button(label=tr("btn_lock", self.lang))
+        b_lock.connect("clicked", lambda *_: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-vault", "lock"]))
+        b_priv_on = Gtk.Button(label=tr("privacy_on", self.lang))
+        b_priv_on.get_style_context().add_class("vixen-btn-cyan")
+        b_priv_on.connect("clicked", lambda *_: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-privacy", "on"]))
+        b_priv_off = Gtk.Button(label=tr("privacy_off", self.lang))
+        b_priv_off.connect("clicked", lambda *_: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-privacy", "off"]))
+        for b in (b_unlock, b_lock, b_priv_on, b_priv_off):
+            btns.pack_start(b, False, False, 0)
+        box.pack_start(btns, False, False, 0)
+        return box
+
+    def _page_snapshots(self) -> Gtk.Box:
+        box = self._card("nav_snapshots")
+        b_new = Gtk.Button(label=tr("btn_new_snapshot", self.lang))
+        b_new.get_style_context().add_class("vixen-btn-primary")
+        b_new.connect("clicked", lambda *_: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-snapshot", "create", "--manual", "control-center"]))
+        box.pack_start(b_new, False, False, 0)
+        tv = Gtk.TextView(editable=False)
+        tv.get_buffer().set_text(run_text(["/usr/local/sbin/vixen-snapshot", "list"]))
+        box.pack_start(tv, True, True, 0)
+        return box
+
+    def _page_doctor(self) -> Gtk.Box:
+        box = self._card("nav_doctor")
+        btn = Gtk.Button(label=tr("btn_diagnose", self.lang))
+        btn.get_style_context().add_class("vixen-btn-cyan")
+        btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-hud", "--hardware-doctor"]))
+        box.pack_start(btn, False, False, 0)
+        tv = Gtk.TextView(editable=False)
+        tv.get_buffer().set_text(run_text(["/usr/local/sbin/vixen-hw-adapt", "report"]))
+        box.pack_start(tv, True, True, 0)
+        return box
+
+    def _page_store(self) -> Gtk.Box:
+        box = self._card("nav_store")
+        checks: dict[str, Gtk.CheckButton] = {}
+        installed_out = run_text(["dpkg-query", "-W", "-f=${Package}\n"])
+        installed = set(installed_out.splitlines())
+        try:
+            catalog = load_kits()
+        except Exception:
+            catalog = {"kits": []}
+        for kit in catalog.get("kits", []):
+            name = kit["name_ar"] if is_rtl(self.lang) else kit["name_en"]
+            desc = kit["desc_ar"] if is_rtl(self.lang) else kit["desc_en"]
+            cb = Gtk.CheckButton(label=f"{name} — {desc}")
+            cb.set_active(all(p in installed for p in kit["packages"]))
+            checks[kit["id"]] = cb
+            box.pack_start(cb, False, False, 0)
+
+        def on_apply(_btn) -> None:
+            selected = [kid for kid, cb in checks.items() if cb.get_active()]
+            add_pkgs, rem_pkgs = compute_package_diff(selected, installed, catalog)
+            cmds = []
+            if add_pkgs:
+                cmds.append(f"apt-get update && apt-get install -y {' '.join(add_pkgs)}")
+            if rem_pkgs:
+                cmds.append(f"apt-get remove -y {' '.join(rem_pkgs)}")
+            if cmds:
+                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c '{'; '.join(cmds)}; read -r -p Done'"])
+
+        b_apply = Gtk.Button(label=tr("btn_apply", self.lang))
+        b_apply.get_style_context().add_class("vixen-btn-primary")
+        b_apply.connect("clicked", on_apply)
+        box.pack_end(b_apply, False, False, 0)
+        return box
+
+    def _page_display(self) -> Gtk.Box:
+        box = self._card("nav_display")
+        b_reapply = Gtk.Button(label="Re-apply Vixen Theme & DPI")
+        b_reapply.get_style_context().add_class("vixen-btn-cyan")
+        b_reapply.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-theme-apply", "--force"]))
+        box.pack_start(b_reapply, False, False, 0)
+        return box
+
+
+def main() -> int:
+    load_css()
+    win = ControlCenter()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
