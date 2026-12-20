@@ -299,6 +299,7 @@ log "Running strict self-checks"
 FAIL=0
 chk() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAIL=1; fi; }
 
+# shellcheck disable=SC2034
 E="$MNT/boot/efi/EFI"
 chk "UEFI fallback loader EFI/BOOT/BOOTX64.EFI"  '[ -s "$E/BOOT/BOOTX64.EFI" ]'
 chk "UEFI fallback grub EFI/BOOT/grubx64.efi"    '[ -s "$E/BOOT/grubx64.efi" ]'
