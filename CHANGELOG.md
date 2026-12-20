@@ -14,6 +14,7 @@ Complete architectural redesign focused on daily reliability, visual polish, and
 - **تخزين Btrfs بضغط `zstd:3` + تراجع فوري:** أسرع عالفلاشة وأخف كتابة، مع Snapshots تلقائية قبل التعديلات وإمكانية الرجوع من الـ HUD أو من قائمة GRUB.
 - **تحكم كامل عبر Gemini (`vixen-ai`):** شريط أوامر زجاجي (`Super + Space`) مرتبط بحساب Google أو مفتاح API مجاني أو أوامر محلية بدون نت، مع 3 أوضاع صلاحيات (`Full-Auto` / `Guarded` / `Read-Only`) و4 حواجز أمان صامتة (جدار عزل الأقراص الداخلية، Snapshot تلقائي، زر إيقاف فوري `Super + Esc`، وحماية ضد الـ Prompt Injection والتسريب).
 - **بنية حزم `.deb` نظيفة وبناء آلي:** 4 حزم (`vixen-core`، `vixen-theme`، `vixen-apps`، `vixen-ai`) مع `build-image.sh` و`test-qemu-boot.sh` وGitHub Actions CI.
+- **تحديث مباشر من جوا النظام (`vixen-update`):** كل ما نصلّح أو نعدّل شي على GitHub بتنشر الحزم تلقائياً على `gh-pages`، وبتقدر تحدّث فلاشتك من مركز التحكم أو بـ `"حدّث Vixen"` أو بأمر `sudo vixen-update apply` مع فحص SHA-256 ولقطة Btrfs تلقائية قبل التحديث.
 - **ميزات جديدة للنظام المحمول:** طبيب العتاد (`Hardware Doctor`)، مراقب صحة الفلاشة (`Drive Guard`)، وضع الخصوصية (`vixen-privacy`)، وأداة Windows موحّدة (`tools/Vixen-Tool.ps1`).
 
 ### Added (English)

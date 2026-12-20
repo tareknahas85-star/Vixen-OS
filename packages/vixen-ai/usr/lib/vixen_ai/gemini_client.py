@@ -104,6 +104,12 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
     if any(k in low for k in ("hardware report", "hardware doctor", "فحص العتاد", "تقرير العتاد", "طبيب العتاد")):
         return {"intent": "hw_report", "command": "/usr/local/sbin/vixen-hw-adapt report", "summary": "Run hardware report"}
 
+    # Direct GitHub updates
+    if any(k in low for k in ("check update", "check updates", "check vixen updates", "فحص التحديثات", "في تحديث")):
+        return {"intent": "vixen_update_check", "command": "/usr/local/sbin/vixen-update check", "summary": "Check GitHub for Vixen OS updates"}
+    if any(k in low for k in ("update vixen", "upgrade vixen", "حدّث vixen", "حدث vixen", "حدّث النظام", "حدث النظام")):
+        return {"intent": "vixen_update_apply", "command": "/usr/local/sbin/vixen-update apply", "summary": "Update Vixen OS from GitHub"}
+
     # Open core apps
     if any(k in low for k in ("open terminal", "افتح الترمنال", "ترمنال")):
         return {"intent": "open_terminal", "command": "xfce4-terminal", "summary": "Open terminal"}

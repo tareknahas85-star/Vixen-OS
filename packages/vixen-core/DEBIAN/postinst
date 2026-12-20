@@ -8,6 +8,7 @@ case "$1" in
              /usr/local/sbin/vixen-snapshot \
              /usr/local/sbin/vixen-vault \
              /usr/local/sbin/vixen-hw-adapt \
+             /usr/local/sbin/vixen-update \
              /etc/initramfs-tools/hooks/vixen-crypt \
              /etc/grub.d/45_vixen_snapshots; do
       [ -f "$f" ] && chmod 0755 "$f"

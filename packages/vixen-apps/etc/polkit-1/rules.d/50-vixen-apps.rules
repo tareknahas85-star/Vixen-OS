@@ -5,6 +5,7 @@ polkit.addRule(function(action, subject) {
         if (cmd === "/usr/local/sbin/vixen-vault" ||
             cmd === "/usr/local/sbin/vixen-snapshot" ||
             cmd === "/usr/local/sbin/vixen-privacy" ||
+            cmd === "/usr/local/sbin/vixen-update" ||
             cmd === "/usr/local/sbin/vixen-setup-apply") {
             return polkit.Result.AUTH_ADMIN_KEEP;
         }

@@ -107,6 +107,16 @@ class ControlCenter(Gtk.Window):
         lbl_df = Gtk.Label(label=df_out or "Btrfs root mounted", xalign=0.0)
         lbl_df.get_style_context().add_class("vixen-caption")
         box.pack_start(lbl_df, False, False, 0)
+
+        upd_btn = Gtk.Button(label=tr("btn_apply_update", self.lang))
+        upd_btn.get_style_context().add_class("vixen-btn-primary")
+
+        def on_update(_btn) -> None:
+            inner = "/usr/local/sbin/vixen-update apply; read -r -p 'Press Enter to close'"
+            subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+
+        upd_btn.connect("clicked", on_update)
+        box.pack_start(upd_btn, False, False, 6)
         return box
 
     def _page_ai(self) -> Gtk.Box:

@@ -64,7 +64,7 @@ Switch autonomy mode anytime:
 4. **Indirect Prompt-Injection & Exfiltration Guard** — flags untrusted external content and pauses before mutating or sending vault/secret data over the network.
 
 ### Core Packages (`packages/`)
-- **`vixen-core`** — Flash-friendly tuning (`zram`, volatile `journald`, USB/MMC `udev` rules), `vixen-host-guard`, `vixen-drive-guard`, `vixen-snapshot`, `vixen-vault`, `vixen-hw-adapt`, and GRUB snapshot menu.
+- **`vixen-core`** — Flash-friendly tuning (`zram`, volatile `journald`, USB/MMC `udev` rules), `vixen-host-guard`, `vixen-drive-guard`, `vixen-snapshot`, `vixen-vault`, `vixen-hw-adapt`, `vixen-update` (direct HTTPS updates from GitHub with SHA-256 verification + automatic Btrfs snapshot), and GRUB snapshot menu.
 - **`vixen-theme`** — Official v2 wallpaper, `tokens.json`, `vixen.css`, Picom config, LightDM & GRUB styling, XFCE 4.20 defaults, and `vixen-lock`.
 - **`vixen-apps`** — Native Python/GTK3 **First-Boot Wizard** (`vixen-setup`), **Control Center** (`vixen-control`), curated **Store & Kits** (`daily`, `devops`, `privacy`, `rescue`, `offline_ai`), and **Privacy Mode** (`vixen-privacy`).
 - **`vixen-ai`** — `vixen-execd` audited daemon, Gemini/OAuth/offline bridge, `vixen-ai-ctl` CLI, and `vixen-hud` glass overlay.
@@ -82,6 +82,10 @@ sudo bash build/v2/build-image.sh --profile full --size-gb 8
 
 # Cold-boot verification in QEMU (BIOS + UEFI, cache=none)
 bash build/v2/test-qemu-boot.sh --image out/vixen-test.img --ssh-key /tmp/test_key
+
+# Update an installed Vixen OS USB drive directly from GitHub (no re-flashing needed)
+sudo vixen-update check
+sudo vixen-update apply
 ```
 On Windows, use the unified safety-gated helper:
 ```powershell

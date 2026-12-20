@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.0 — Direct In-OS Updater from GitHub (`vixen-update`).
+
+Downloads verified .deb updates published on GitHub Pages / gh-pages,
+checks SHA-256 against SHA256SUMS + manifest.json, creates an automatic
+Btrfs rollback snapshot before upgrading, and installs via apt-get without
+ever running `apt-get autoremove --purge`.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+VIXEN_PACKAGES = ("vixen-core", "vixen-theme", "vixen-apps", "vixen-ai")
+CONFIG_PATH = Path("/etc/vixen/update.conf")
+DEFAULT_CHANNEL = "v2"
+DEFAULT_BASE_URLS = (
+    "https://tareknahas85-star.github.io/Vixen-OS/apt/{channel}",
+    "https://raw.githubusercontent.com/tareknahas85-star/Vixen-OS/gh-pages/apt/{channel}",
+)
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _split_deb_ver(ver: str) -> Tuple[int, str, str]:
+    epoch = 0
+    rest = ver.strip()
+    if ":" in rest:
+        e_str, rest = rest.split(":", 1)
+        epoch = int(e_str)
+    if "-" in rest:
+        upstream, revision = rest.rsplit("-", 1)
+    else:
+        upstream, revision = rest, "0"
+    return epoch, upstream, revision
+
+
+def _char_rank(ch: str) -> int:
+    if ch == "~":
+        return -1
+    if ch == "":
+        return 0
+    if ch.isalpha():
+        return ord(ch)
+    return ord(ch) + 256
+
+
+def _cmp_deb_part(a: str, b: str) -> int:
+    i = j = 0
+    la, lb = len(a), len(b)
+    while i < la or j < lb:
+        # Compare non-digit segment
+        while (i < la and not a[i].isdigit()) or (j < lb and not b[j].isdigit()):
+            ca = a[i] if (i < la and not a[i].isdigit()) else ""
+            cb = b[j] if (j < lb and not b[j].isdigit()) else ""
+            ra, rb = _char_rank(ca), _char_rank(cb)
+            if ra != rb:
+                return -1 if ra < rb else 1
+            if i < la and not a[i].isdigit():
+                i += 1
+            if j < lb and not b[j].isdigit():
+                j += 1
+        # Compare numeric segment
+        sa = i
+        while i < la and a[i].isdigit():
+            i += 1
+        sb = j
+        while j < lb and b[j].isdigit():
+            j += 1
+        na = int(a[sa:i]) if i > sa else 0
+        nb = int(b[sb:j]) if j > sb else 0
+        if na != nb:
+            return -1 if na < nb else 1
+    return 0
+
+
+def compare_deb_versions(installed: str, candidate: str) -> int:
+    """Return -1 if installed < candidate, 0 if equal, 1 if installed > candidate."""
+    if installed == candidate:
+        return 0
+    if shutil.which("dpkg"):
+        if subprocess.run(["dpkg", "--compare-versions", installed, "lt", candidate], check=False).returncode == 0:
+            return -1
+        if subprocess.run(["dpkg", "--compare-versions", installed, "gt", candidate], check=False).returncode == 0:
+            return 1
+        return 0
+    ea, ua, ra = _split_deb_ver(installed)
+    eb, ub, rb = _split_deb_ver(candidate)
+    if ea != eb:
+        return -1 if ea < eb else 1
+    cu = _cmp_deb_part(ua, ub)
+    if cu != 0:
+        return cu
+    return _cmp_deb_part(ra, rb)
+
+
+def parse_sha256sums(text: str) -> Dict[str, str]:
+    """Parse standard sha256sum output into {filename: lowercase_sha256}."""
+    sums: Dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            raise ValueError(f"malformed SHA256SUMS line: {line}")
+        digest, fname = parts[0].lower(), parts[1].lstrip("*").strip()
+        if not SHA256_RE.match(digest):
+            raise ValueError(f"invalid SHA-256 digest in SHA256SUMS: {digest}")
+        sums[os.path.basename(fname)] = digest
+    return sums
+
+
+def verify_manifest_and_sums(manifest: Dict[str, object], sums_text: str) -> Dict[str, Dict[str, object]]:
+    """Cross-check every package in manifest.json against SHA256SUMS."""
+    pkgs = manifest.get("packages")
+    if not isinstance(pkgs, dict) or not pkgs:
+        raise ValueError("manifest.json missing non-empty 'packages' map")
+    sums = parse_sha256sums(sums_text)
+    verified: Dict[str, Dict[str, object]] = {}
+    for name, info in pkgs.items():
+        if not isinstance(info, dict):
+            raise ValueError(f"invalid manifest entry for {name}")
+        fname = os.path.basename(str(info.get("filename", "")))
+        sha = str(info.get("sha256", "")).lower()
+        ver = str(info.get("version", "")).strip()
+        size = int(info.get("size", 0))
+        if not fname or not ver or size <= 0 or not SHA256_RE.match(sha):
+            raise ValueError(f"incomplete manifest metadata for {name}")
+        if fname not in sums:
+            raise ValueError(f"{fname} missing from SHA256SUMS")
+        if sums[fname] != sha:
+            raise ValueError(f"SHA-256 mismatch for {fname}: manifest={sha} sums={sums[fname]}")
+        verified[str(name)] = {"version": ver, "filename": fname, "sha256": sha, "size": size}
+    return verified
+
+
+def compute_updates(
+    installed_versions: Dict[str, str],
+    verified_packages: Dict[str, Dict[str, object]],
+) -> List[Dict[str, object]]:
+    """Return update specs for currently installed Vixen packages with newer versions."""
+    updates: List[Dict[str, object]] = []
+    for pkg in VIXEN_PACKAGES:
+        cur = installed_versions.get(pkg)
+        cand = verified_packages.get(pkg)
+        if not cur or not cand:
+            continue
+        new_ver = str(cand["version"])
+        if compare_deb_versions(cur, new_ver) < 0:
+            updates.append({
+                "package": pkg,
+                "installed": cur,
+                "candidate": new_ver,
+                "filename": cand["filename"],
+                "sha256": cand["sha256"],
+                "size": cand["size"],
+            })
+    return updates
+
+
+def verify_file_sha256(path: str, expected_hex: str) -> None:
+    """Verify file is non-empty and matches expected SHA-256 digest."""
+    expected = expected_hex.lower().strip()
+    if not SHA256_RE.match(expected):
+        raise ValueError(f"invalid expected SHA-256: {expected_hex}")
+    size = os.path.getsize(path)
+    if size <= 0:
+        raise ValueError(f"downloaded file is empty: {path}")
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    actual = h.hexdigest().lower()
+    if actual != expected:
+        raise ValueError(f"SHA-256 verification failed for {path}: got {actual}, expected {expected}")
+
+
+def load_update_config(channel_override: Optional[str] = None) -> Tuple[str, List[str]]:
+    channel = channel_override or DEFAULT_CHANNEL
+    templates = list(DEFAULT_BASE_URLS)
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if not channel_override and cfg.get("channel"):
+                channel = str(cfg["channel"])
+            if isinstance(cfg.get("base_urls"), list) and cfg["base_urls"]:
+                templates = [str(u) for u in cfg["base_urls"]]
+        except Exception:
+            pass
+    return channel, [t.format(channel=channel).rstrip("/") for t in templates]
+
+
+def _default_urlopen(url: str, timeout: int = 30) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "Vixen-OS-Updater/2.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def fetch_channel_metadata(
+    base_urls: List[str],
+    allow_insecure: bool = False,
+    fetch_fn: Optional[Callable[[str], bytes]] = None,
+) -> Tuple[str, Dict[str, object], str, Dict[str, Dict[str, object]]]:
+    """Try mirrors in order and return (active_base_url, manifest, sums_text, verified_pkgs)."""
+    fetcher = fetch_fn or _default_urlopen
+    errors: List[str] = []
+    for base in base_urls:
+        clean_base = base.rstrip("/")
+        if not allow_insecure and not clean_base.startswith("https://"):
+            errors.append(f"refused non-HTTPS mirror: {clean_base}")
+            continue
+        try:
+            manifest_raw = fetcher(f"{clean_base}/manifest.json")
+            sums_raw = fetcher(f"{clean_base}/SHA256SUMS")
+            manifest = json.loads(manifest_raw.decode("utf-8"))
+            sums_text = sums_raw.decode("utf-8")
+            verified = verify_manifest_and_sums(manifest, sums_text)
+            return clean_base, manifest, sums_text, verified
+        except Exception as exc:
+            errors.append(f"{clean_base}: {exc}")
+    raise RuntimeError("Failed to fetch Vixen update metadata: " + " | ".join(errors))
+
+
+def get_installed_versions() -> Dict[str, str]:
+    installed: Dict[str, str] = {}
+    if not shutil.which("dpkg-query"):
+        return installed
+    for pkg in VIXEN_PACKAGES:
+        res = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Status}|${Version}", pkg],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.startswith("install ok installed|"):
+            ver = res.stdout.split("|", 1)[1].strip()
+            if ver:
+                installed[pkg] = ver
+    return installed
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    channel, urls = load_update_config(args.channel)
+    active_url, manifest, _sums, verified = fetch_channel_metadata(urls, allow_insecure=args.allow_insecure_test_url)
+    installed = get_installed_versions()
+    updates = compute_updates(installed, verified)
+    payload = {
+        "channel": channel,
+        "mirror": active_url,
+        "latest_version": manifest.get("version"),
+        "commit": manifest.get("commit"),
+        "published_at": manifest.get("published_at"),
+        "updates": updates,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    if not updates:
+        print(f"Vixen OS is up to date (channel={channel}, latest={manifest.get('version')}).")
+        return 0
+    print(f"Updates available on channel '{channel}' ({active_url}):")
+    for u in updates:
+        print(f"  {u['package']}: {u['installed']} -> {u['candidate']}")
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    if not args.dry_run and hasattr(os, "geteuid") and os.geteuid() != 0:
+        print("FATAL: vixen-update apply must run as root (use sudo or pkexec).", file=sys.stderr)
+        return 1
+
+    channel, urls = load_update_config(args.channel)
+    active_url, manifest, _sums, verified = fetch_channel_metadata(urls, allow_insecure=args.allow_insecure_test_url)
+    installed = get_installed_versions()
+    updates = compute_updates(installed, verified)
+    if not updates:
+        print(f"Vixen OS is already up to date (channel={channel}, latest={manifest.get('version')}).")
+        return 0
+
+    print(f"Downloading {len(updates)} update(s) from {active_url} ...")
+    tmp_dir = tempfile.mkdtemp(prefix="vixen-update-")
+    os.chmod(tmp_dir, 0o700)
+    try:
+        deb_paths: List[str] = []
+        for u in updates:
+            url = f"{active_url}/{u['filename']}"
+            dest = os.path.join(tmp_dir, str(u["filename"]))
+            data = _default_urlopen(url, timeout=120)
+            with open(dest, "wb") as fh:
+                fh.write(data)
+            verify_file_sha256(dest, str(u["sha256"]))
+            deb_paths.append(dest)
+            print(f"  ok  {u['package']} ({u['installed']} -> {u['candidate']}) [SHA-256 verified]")
+
+        if args.dry_run:
+            print("Dry run complete — nothing was modified.")
+            return 0
+
+        if not args.no_snapshot and os.path.exists("/usr/local/sbin/vixen-snapshot"):
+            snap_label = f"pre-vixen-update-{manifest.get('version', 'latest')}"
+            res = subprocess.run(
+                ["/usr/local/sbin/vixen-snapshot", "create", "--manual", snap_label],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0:
+                print(f"Created rollback snapshot: {res.stdout.strip()}")
+
+        print("Installing verified packages via apt-get ...")
+        subprocess.run(["apt-get", "update", "-q"], check=False)
+        subprocess.run(
+            ["apt-get", "install", "-y", "--no-install-recommends", *deb_paths],
+            check=True,
+        )
+
+        subprocess.run(["systemctl", "daemon-reload"], check=False)
+        for svc in ("vixen-execd.service", "vixen-drive-guard.service"):
+            if subprocess.run(["systemctl", "is-active", "--quiet", svc], check=False).returncode == 0:
+                subprocess.run(["systemctl", "restart", svc], check=False)
+
+        print("Vixen OS update complete! Restart your desktop session to load UI changes if updated.")
+        return 0
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Vixen OS direct GitHub updater")
+    parser.add_argument("--channel", default=None, help="Update channel (v2 or stable)")
+    parser.add_argument("--allow-insecure-test-url", action="store_true", help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    p_chk = sub.add_parser("check", help="Check GitHub for newer Vixen OS package versions")
+    p_chk.add_argument("--json", action="store_true")
+
+    p_app = sub.add_parser("apply", help="Download, verify SHA-256, snapshot, and install updates")
+    p_app.add_argument("--no-snapshot", action="store_true")
+    p_app.add_argument("--dry-run", action="store_true")
+
+    ns = parser.parse_args(argv)
+    if ns.action == "check":
+        return cmd_check(ns)
+    if ns.action == "apply":
+        return cmd_apply(ns)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

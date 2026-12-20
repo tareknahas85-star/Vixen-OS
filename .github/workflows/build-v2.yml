@@ -34,6 +34,9 @@ jobs:
   validate:
     name: Lint, Test & Build .deb Packages
     runs-on: ubuntu-latest
+    outputs:
+      deb_version: ${{ steps.meta.outputs.deb_version }}
+      channel: ${{ steps.meta.outputs.channel }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,6 +45,20 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q shellcheck dpkg
+
+      - name: Compute monotonic package version & channel
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v2* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+            CHAN="stable"
+          else
+            VER="2.0.0~git$(date -u +%Y%m%d%H%M).${GITHUB_SHA::7}"
+            CHAN="v2"
+          fi
+          echo "deb_version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHAN}" >> "$GITHUB_OUTPUT"
+          echo "Resolved deb_version=${VER} channel=${CHAN}"
 
       - name: ShellCheck v2 scripts
         run: |
@@ -68,6 +85,7 @@ jobs:
           python3 -m py_compile \
             packages/vixen-core/usr/local/sbin/vixen-host-guard \
             packages/vixen-core/usr/local/sbin/vixen-drive-guard \
+            packages/vixen-core/usr/local/sbin/vixen-update \
             packages/vixen-theme/usr/local/bin/vixen-theme-apply \
             packages/vixen-apps/usr/lib/vixen_apps/*.py \
             packages/vixen-apps/usr/local/bin/vixen-setup \
@@ -80,14 +98,19 @@ jobs:
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Build Debian packages
-        run: bash packages/build-debs.sh
+      - name: Build Debian packages + manifest + SHA256SUMS
+        run: |
+          bash packages/build-debs.sh \
+            --version "${{ steps.meta.outputs.deb_version }}" \
+            --channel "${{ steps.meta.outputs.channel }}"
+          cat out/debs/manifest.json
+          cat out/debs/SHA256SUMS
 
       - name: Upload .deb packages
         uses: actions/upload-artifact@v4
         with:
           name: vixen-v2-debs
-          path: out/debs/*.deb
+          path: out/debs/*
           retention-days: 14
 
   build-and-test:
@@ -158,3 +181,72 @@ jobs:
             dist/*.img.xz
             dist/SHA256SUMS
           retention-days: 14
+
+  publish-updates:
+    name: Publish .deb Update Channel to gh-pages
+    needs: [validate, build-and-test]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified .deb packages & manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: vixen-v2-debs
+          path: /tmp/vixen-debs
+
+      - name: Install dpkg-dev
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dpkg-dev
+
+      - name: Publish channel to gh-pages branch
+        env:
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+          DEB_VER: ${{ needs.validate.outputs.deb_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          WORK="$(mktemp -d)"
+          if git ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "$REPO_URL" "$WORK"
+          else
+            git init -b gh-pages "$WORK"
+            git -C "$WORK" remote add origin "$REPO_URL"
+          fi
+
+          publish_channel() {
+            local chan="$1"
+            local dst="$WORK/apt/$chan"
+            rm -rf "$dst"
+            mkdir -p "$dst"
+            cp /tmp/vixen-debs/*.deb /tmp/vixen-debs/SHA256SUMS /tmp/vixen-debs/manifest.json "$dst/"
+            (cd "$dst" && dpkg-scanpackages --multiversion . /dev/null | gzip -9c > Packages.gz)
+          }
+
+          publish_channel "$CHANNEL"
+          if [ "$CHANNEL" = "stable" ]; then
+            publish_channel "v2"
+          fi
+
+          cat > "$WORK/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><title>Vixen OS Updates</title></head>
+          <body style="background:#0B192C;color:#fff;font-family:sans-serif;padding:2rem">
+            <h1>Vixen OS v2 Update Repository</h1>
+            <p>Channels: <a style="color:#00B4D8" href="apt/v2/manifest.json">apt/v2/manifest.json</a>
+            | <a style="color:#F4A261" href="apt/stable/manifest.json">apt/stable/manifest.json</a></p>
+          </body></html>
+          HTML
+
+          git -C "$WORK" config user.name "Tarek Nahas"
+          git -C "$WORK" config user.email "tareknahas@live.com"
+          git -C "$WORK" add -A
+          if git -C "$WORK" diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git -C "$WORK" commit -m "updates(${CHANNEL}): publish Vixen OS ${DEB_VER}"
+          git -C "$WORK" push origin gh-pages

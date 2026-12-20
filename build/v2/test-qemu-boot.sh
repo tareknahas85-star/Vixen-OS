@@ -153,6 +153,9 @@ echo "  ok    host-guard blocked apt-get autoremove --purge (exit=$RC)"
 /usr/local/sbin/vixen-snapshot list | grep -q "0000-factory-base"
 echo "  ok    factory snapshot present"
 
+/usr/local/sbin/vixen-update --help >/dev/null
+echo "  ok    vixen-update CLI available"
+
 if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
   if ! systemctl is-active --quiet vixen-execd.service; then
     systemctl status vixen-execd.service --no-pager || true

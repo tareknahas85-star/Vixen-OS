@@ -27,6 +27,8 @@ MESSAGES: Dict[str, Dict[str, str]] = {
     "btn_lock": {"en": "Lock Vault", "ar": "اقفل الخزنة"},
     "btn_new_snapshot": {"en": "New Snapshot", "ar": "لقطة جديدة"},
     "btn_diagnose": {"en": "Diagnose & Fix with Gemini", "ar": "افحص وصلّح مع Gemini"},
+    "btn_check_update": {"en": "Check Updates", "ar": "فحص التحديثات"},
+    "btn_apply_update": {"en": "Check & Update Vixen OS", "ar": "فحص وتحديث Vixen OS"},
     "account_heading": {"en": "Create your account", "ar": "اعمل حسابك"},
     "username": {"en": "Username (lowercase English)", "ar": "اسم المستخدم (أحرف إنكليزي صغيرة)"},
     "password": {"en": "Password (6+ chars)", "ar": "كلمة السر (6 أحرف أو أكتر)"},
