@@ -90,7 +90,7 @@ run_mode() {
   echo "=== QEMU cold boot test: ${mode^^} (cache=none, port=${port}) ==="
   qemu-system-x86_64 \
     "${ACCEL_ARGS[@]}" \
-    -m "$RAM_MB" -smp 2 -nographic -serial "file:$WORK/${mode}-serial.log" \
+    -m "$RAM_MB" -smp 2 -display none -vga std -serial "file:$WORK/${mode}-serial.log" \
     "${fw_args[@]}" \
     -drive "file=$disk,format=raw,cache=none,if=virtio" \
     -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${port}-:22" \

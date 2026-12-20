@@ -254,12 +254,13 @@ if [ "$PROFILE" = "full" ]; then
     fi
   done
 
-  if [ -f "$MNT/etc/ufw/ufw.conf" ]; then
-    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$MNT/etc/ufw/ufw.conf"
-  fi
-  in_target systemctl enable ufw >/dev/null 2>&1 || true
-
   if [ -z "$DEBUG_PUBKEY" ]; then
+    # Enable UFW firewall on release builds only so debug CI SSH tests are not blocked.
+    if [ -f "$MNT/etc/ufw/ufw.conf" ]; then
+      sed -i 's/^ENABLED=.*/ENABLED=yes/' "$MNT/etc/ufw/ufw.conf"
+    fi
+    in_target systemctl enable ufw >/dev/null 2>&1 || true
+
     date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
     log "Configuring first-boot autologin wizard (vixen-setup)"
     if ! in_target id vixen-setup >/dev/null 2>&1; then
@@ -294,6 +295,10 @@ in_target grub-install --target=i386-pc --recheck "$LOOP"
 # UEFI fallback path EFI/BOOT/BOOTX64.EFI with zero host NVRAM edits.
 in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian \
   --force-extra-removable --no-nvram --uefi-secure-boot --recheck
+# Copy v2 GRUB wallpaper now that /boot/grub exists, then generate grub.cfg.
+if [ "$PROFILE" = "full" ] && [ -f "$MNT/usr/share/vixen/wallpaper-v2.jpg" ]; then
+  install -m 0644 "$MNT/usr/share/vixen/wallpaper-v2.jpg" "$MNT/boot/grub/vixen-v2.jpg"
+fi
 in_target update-grub
 
 # ------------------------ optional debug access (CI/tests) -------------------
@@ -377,6 +382,7 @@ if [ "$PROFILE" = "full" ]; then
   if [ -z "$DEBUG_PUBKEY" ]; then
     chk "first-boot flag present"                '[ -e "$MNT/etc/vixen-first-boot" ]'
     chk "first-boot sudoers valid"               'in_target visudo -cf /etc/sudoers.d/vixen-setup >/dev/null'
+    chk "release: ufw firewall enabled"            'grep -qs "^ENABLED=yes" "$MNT/etc/ufw/ufw.conf"'
     chk "release: no openssh-server"             '[ "$(in_target dpkg-query -W -f="\${Status}" openssh-server 2>/dev/null)" != "install ok installed" ]'
     chk "release: no debug user vixen"           '! in_target id vixen >/dev/null 2>&1'
   fi
