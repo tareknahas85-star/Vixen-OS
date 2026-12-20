@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -39,7 +40,7 @@ class SetupWizard(Gtk.Window):
             "USERNAME": "",
             "PASSWORD": "",
             "TZ": "Asia/Damascus",
-            "ENCRYPT": "yes",
+            "ENCRYPT": "no",
             "LUKSPASS": "",
             "AI_PROVIDER": "gemini_cli_oauth",
             "AI_KEY": "",
@@ -129,10 +130,14 @@ class SetupWizard(Gtk.Window):
             box.pack_start(w, False, False, 0)
 
         def on_next(_btn):
+            uname = u.get_text().strip().lower()
+            if not re.match(r"^[a-z][a-z0-9_-]{0,30}$", uname):
+                err.set_text("Invalid username (a-z, 0-9, _ or -) / اسم المستخدم غير صالح (أحرف إنجليزية صغيرة وأرقام فقط)")
+                return
             if len(p1.get_text()) < 6 or p1.get_text() != p2.get_text():
                 err.set_text("Passwords must match and be 6+ chars / كلمتين السر غير متطابقتين")
                 return
-            self.data["USERNAME"] = u.get_text().strip()
+            self.data["USERNAME"] = uname
             self.data["PASSWORD"] = p1.get_text()
             self.data["TZ"] = tz.get_text().strip() or "UTC"
             self.step = 2
@@ -149,10 +154,14 @@ class SetupWizard(Gtk.Window):
         chk.set_active(self.data["ENCRYPT"] == "yes")
         lp = Gtk.Entry(placeholder_text=tr("vault_pass", self.lang))
         lp.set_visibility(False)
-        for w in (h, d, chk, lp):
+        err = Gtk.Label(label="")
+        for w in (h, d, chk, lp, err):
             box.pack_start(w, False, False, 0)
 
         def on_next(_btn):
+            if chk.get_active() and len(lp.get_text()) < 8:
+                err.set_text("Vault passphrase must be 8+ chars (or uncheck to skip) / كلمة سر الخزنة لازم تكون 8 أحرف على الأقل (أو شيل الصح)")
+                return
             self.data["ENCRYPT"] = "yes" if chk.get_active() else "no"
             self.data["LUKSPASS"] = lp.get_text()
             self.step = 3

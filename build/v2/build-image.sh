@@ -231,6 +231,10 @@ if [ "$PROFILE" = "full" ]; then
   log "Installing XFCE 4.20 desktop, fonts, audio, wireless, printing, and firmware (full profile)"
   in_target apt-get install -y -q --no-install-recommends \
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
+    xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
+    x11-xserver-utils x11-utils xauth dbus-x11 \
+    xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
+    librsvg2-common policykit-1-gnome \
     python3-gi gir1.2-gtk-3.0 xdotool wmctrl scrot libnotify-bin dunst \
     network-manager-gnome blueman pavucontrol brightnessctl \
     wpasupplicant wireless-regdb iw rfkill \
@@ -264,9 +268,11 @@ if [ "$PROFILE" = "full" ]; then
     date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
     log "Configuring first-boot autologin wizard (vixen-setup)"
     if ! in_target id vixen-setup >/dev/null 2>&1; then
-      in_target useradd -m -s /bin/bash vixen-setup
+      in_target useradd -r -m -d /var/lib/vixen-setup -s /bin/bash vixen-setup
       in_target passwd -l vixen-setup >/dev/null 2>&1 || true
     fi
+    in_target groupadd -f autologin
+    in_target usermod -aG autologin vixen-setup
     mkdir -p "$MNT/etc/lightdm/lightdm.conf.d"
     cat > "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf" <<'EOF'
 [Seat:*]
@@ -375,12 +381,15 @@ if [ "$PROFILE" = "full" ]; then
   for p in vixen-theme vixen-apps vixen-ai; do
     chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
   done
-  for b in lightdm xfce4-session picom vixen-hud vixen-control vixen-setup vixen-execd firefox-esr; do
+  for b in lightdm xfce4-session picom vixen-hud vixen-control vixen-setup vixen-setup-session vixen-execd firefox-esr; do
     chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/bin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
   done
+  chk "Xorg server installed"                      '[ -x "$MNT/usr/bin/Xorg" ] || [ -x "$MNT/usr/lib/xorg/Xorg" ]'
+  chk "lightdm default session is xfce"            'grep -qs "user-session=xfce" "$MNT/etc/lightdm/lightdm.conf.d/40-vixen-session.conf"'
   chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
   if [ -z "$DEBUG_PUBKEY" ]; then
     chk "first-boot flag present"                '[ -e "$MNT/etc/vixen-first-boot" ]'
+    chk "release: first-boot autologin configured" 'grep -qs "autologin-user=vixen-setup" "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf"'
     chk "first-boot sudoers valid"               'in_target visudo -cf /etc/sudoers.d/vixen-setup >/dev/null'
     chk "release: ufw firewall enabled"            'grep -qs "^ENABLED=yes" "$MNT/etc/ufw/ufw.conf"'
     chk "release: no openssh-server"             '[ "$(in_target dpkg-query -W -f="\${Status}" openssh-server 2>/dev/null)" != "install ok installed" ]'

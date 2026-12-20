@@ -171,6 +171,22 @@ if dpkg-query -W -f='${Status}' vixen-apps 2>/dev/null | grep -q "install ok ins
   python3 -c "import sys; sys.path.insert(0, '/usr/lib'); import vixen_apps.i18n, vixen_apps.kits, vixen_ai.security, vixen_ai.gemini_client"
   echo "  ok    vixen_apps and vixen_ai modules import cleanly"
 fi
+
+if dpkg-query -W -f='${Status}' lightdm 2>/dev/null | grep -q "install ok installed"; then
+  [ -x /usr/bin/Xorg ] || [ -x /usr/lib/xorg/Xorg ]
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if systemctl is-active --quiet lightdm.service && pgrep -x Xorg >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
+  if ! systemctl is-active --quiet lightdm.service || ! pgrep -x Xorg >/dev/null 2>&1; then
+    systemctl status lightdm.service --no-pager || true
+    tail -n 40 /var/log/lightdm/lightdm.log /var/log/Xorg.0.log 2>/dev/null || true
+    exit 4
+  fi
+  echo "  ok    lightdm.service active and Xorg running"
+fi
 REMOTE
 
   ssh "${ssh_opts[@]}" vixen@127.0.0.1 'sudo systemctl poweroff' >/dev/null 2>&1 || true

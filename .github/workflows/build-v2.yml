@@ -87,6 +87,7 @@ jobs:
             packages/vixen-core/DEBIAN/postinst \
             packages/vixen-theme/usr/local/bin/vixen-lock \
             packages/vixen-theme/DEBIAN/postinst \
+            packages/vixen-apps/usr/local/bin/vixen-setup-session \
             packages/vixen-apps/usr/local/sbin/vixen-privacy \
             packages/vixen-apps/usr/local/sbin/vixen-setup-apply \
             packages/vixen-apps/DEBIAN/postinst \

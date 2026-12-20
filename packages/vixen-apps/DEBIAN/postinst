@@ -4,6 +4,7 @@ set -e
 case "$1" in
   configure)
     for f in /usr/local/bin/vixen-setup \
+             /usr/local/bin/vixen-setup-session \
              /usr/local/bin/vixen-control \
              /usr/local/sbin/vixen-setup-apply \
              /usr/local/sbin/vixen-privacy; do
