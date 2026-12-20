@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.0 — Glass Command HUD (`Super + Space`)."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, "/usr/lib")
+from vixen_ai.config import load_api_key, load_config, save_config  # noqa: E402
+from vixen_ai.gemini_client import GeminiClient  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+SOCKET_PATH = "/run/vixen-execd.sock"
+
+
+def load_css() -> None:
+    if os.path.exists(CSS_PATH):
+        provider = Gtk.CssProvider()
+        provider.load_from_path(CSS_PATH)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+
+def daemon_call(payload: dict) -> dict:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(310)
+            sock.connect(SOCKET_PATH)
+            sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+            buf = b""
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                if b"\n" in buf:
+                    break
+        return json.loads(buf.decode("utf-8").strip())
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+class VixenHUD(Gtk.Window):
+    def __init__(self, with_screen: bool = False, hardware_doctor: bool = False) -> None:
+        super().__init__(title="Vixen AI HUD")
+        self.set_wmclass("Vixen-ai-hud", "Vixen-ai-hud")
+        self.set_default_size(760, 480)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_keep_above(True)
+        self.get_style_context().add_class("vixen-hud")
+
+        self.cfg = load_config()
+        self.mode = str(self.cfg.get("mode", "guarded"))
+        self.with_screen = with_screen
+        self.last_snapshot_id: str | None = None
+        self.pending_action: dict | None = None
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_border_width(16)
+        self.add(root)
+
+        # Header: title + mode switcher pills + Kill Switch
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        badge = Gtk.Label(label="Vixen AI")
+        badge.get_style_context().add_class("vixen-heading")
+        top.pack_start(badge, False, False, 4)
+
+        for mode_id, label, css_cls in [
+            ("full_auto", "⚡ Full-Auto", "vixen-badge-full-auto"),
+            ("guarded", "🛡️ Guarded", "vixen-badge-guarded"),
+            ("read_only", "🔒 Read-Only", "vixen-badge-read-only"),
+        ]:
+            btn = Gtk.Button(label=label)
+            btn.get_style_context().add_class("vixen-badge")
+            btn.get_style_context().add_class(css_cls)
+            btn.connect("clicked", lambda _b, m=mode_id: self._set_mode(m))
+            top.pack_start(btn, False, False, 0)
+
+        self.chk_screen = Gtk.CheckButton(label="📷 Screen")
+        self.chk_screen.set_active(with_screen)
+        top.pack_end(self.chk_screen, False, False, 0)
+
+        btn_stop = Gtk.Button(label="⏹ Stop")
+        btn_stop.get_style_context().add_class("vixen-btn-danger")
+        btn_stop.connect("clicked", lambda *_: threading.Thread(target=lambda: daemon_call({"action": "kill"}), daemon=True).start())
+        top.pack_end(btn_stop, False, False, 0)
+        root.pack_start(top, False, False, 0)
+
+        # Prompt input row
+        in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.entry = Gtk.Entry()
+        self.entry.set_placeholder_text("اكتب أو اسأل أي شي... (مثال: سطوع 50 / فحص العتاد / install htop)")
+        self.entry.connect("activate", lambda *_: self._submit())
+        btn_go = Gtk.Button(label="Run")
+        btn_go.get_style_context().add_class("vixen-btn-primary")
+        btn_go.connect("clicked", lambda *_: self._submit())
+        in_row.pack_start(self.entry, True, True, 0)
+        in_row.pack_start(btn_go, False, False, 0)
+        root.pack_start(in_row, False, False, 0)
+
+        # Gradient progress timeline (0% -> 100%)
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_fraction(0.0)
+        root.pack_start(self.progress, False, False, 0)
+
+        # Output log card
+        scroller = Gtk.ScrolledWindow()
+        self.log_view = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        scroller.add(self.log_view)
+        root.pack_start(scroller, True, True, 0)
+
+        # Confirmation & rollback bar (hidden until needed)
+        self.confirm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.confirm_lbl = Gtk.Label(label="", xalign=0.0)
+        b_ok = Gtk.Button(label="✓ Approve")
+        b_ok.get_style_context().add_class("vixen-btn-primary")
+        b_ok.connect("clicked", lambda *_: self._approve_pending())
+        b_no = Gtk.Button(label="✕ Cancel")
+        b_no.connect("clicked", lambda *_: self._clear_confirm())
+        self.confirm_bar.pack_start(self.confirm_lbl, True, True, 0)
+        self.confirm_bar.pack_end(b_no, False, False, 0)
+        self.confirm_bar.pack_end(b_ok, False, False, 0)
+        root.pack_start(self.confirm_bar, False, False, 0)
+
+        self.rb_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.rb_lbl = Gtk.Label(label="", xalign=0.0)
+        b_rb = Gtk.Button(label="↺ Rollback")
+        b_rb.get_style_context().add_class("vixen-btn-cyan")
+        b_rb.connect("clicked", lambda *_: self._rollback())
+        self.rb_bar.pack_start(self.rb_lbl, True, True, 0)
+        self.rb_bar.pack_end(b_rb, False, False, 0)
+        root.pack_start(self.rb_bar, False, False, 0)
+
+        self.connect("key-press-event", self._on_key)
+        self.show_all()
+        self.confirm_bar.hide()
+        self.rb_bar.hide()
+
+        if hardware_doctor:
+            self.entry.set_text("فحص العتاد")
+            self._submit()
+
+    def _on_key(self, _w: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        if event.keyval == Gdk.KEY_Escape:
+            Gtk.main_quit()
+            return True
+        return False
+
+    def _append(self, text: str) -> None:
+        buf = self.log_view.get_buffer()
+        end = buf.get_end_iter()
+        buf.insert(end, text + "\n")
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.cfg["mode"] = mode
+        try:
+            save_config(self.cfg)
+        except Exception:
+            pass
+        self._append(f"[mode] switched to {mode}")
+
+    def _submit(self) -> None:
+        prompt = self.entry.get_text().strip()
+        if not prompt:
+            return
+        self.progress.set_fraction(0.15)
+        self._append(f"\n> {prompt}")
+        self.confirm_bar.hide()
+        with_scr = self.chk_screen.get_active()
+
+        def worker() -> None:
+            scr_path = None
+            if with_scr:
+                fd, scr_path = tempfile.mkstemp(suffix=".png", prefix="vixen-hud-")
+                os.close(fd)
+                subprocess.run(["scrot", "-o", scr_path], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            client = GeminiClient(
+                provider=str(self.cfg.get("provider", "offline_local")),
+                model=str(self.cfg.get("model", "gemini-2.5-flash")),
+                api_key=load_api_key(),
+                local_llm_url=str(self.cfg.get("local_llm_url", "")),
+            )
+            GLib.idle_add(self.progress.set_fraction, 0.45)
+            resp = client.ask(prompt, screenshot_path=scr_path)
+            if scr_path and os.path.exists(scr_path):
+                os.unlink(scr_path)
+            GLib.idle_add(self._append, str(resp.get("reply", "")))
+            actions = resp.get("actions", [])
+            if not actions:
+                GLib.idle_add(self.progress.set_fraction, 1.0)
+                return
+            for act in actions:
+                self._exec_action(act, approved=False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _exec_action(self, act: dict, approved: bool) -> None:
+        GLib.idle_add(self.progress.set_fraction, 0.70)
+        res = daemon_call({
+            "action": "execute",
+            "command": act["command"],
+            "summary": act.get("summary", ""),
+            "mode": self.mode,
+            "approved": approved,
+        })
+        if res.get("blocked") and res.get("needs_confirmation"):
+            self.pending_action = act
+            GLib.idle_add(self.confirm_lbl.set_text, f"{res.get('reason')}\nCMD: {act['command']}")
+            GLib.idle_add(self.confirm_bar.show)
+            return
+        if res.get("snapshot_id"):
+            self.last_snapshot_id = str(res["snapshot_id"])
+            GLib.idle_add(self.rb_lbl.set_text, f"Checkpoint: {self.last_snapshot_id}")
+            GLib.idle_add(self.rb_bar.show)
+        out = res.get("stdout") or res.get("stderr") or res.get("reason") or res.get("error") or ""
+        GLib.idle_add(self._append, f"[{res.get('code', 'done')}] {out}".strip())
+        GLib.idle_add(self.progress.set_fraction, 1.0)
+
+    def _approve_pending(self) -> None:
+        act = self.pending_action
+        self.pending_action = None
+        self.confirm_bar.hide()
+        if act:
+            threading.Thread(target=self._exec_action, args=(act, True), daemon=True).start()
+
+    def _clear_confirm(self) -> None:
+        self.pending_action = None
+        self.confirm_bar.hide()
+        self._append("[cancelled]")
+
+    def _rollback(self) -> None:
+        if not self.last_snapshot_id:
+            return
+        sid = self.last_snapshot_id
+        threading.Thread(
+            target=lambda: GLib.idle_add(self._append, str(daemon_call({"action": "rollback", "snapshot_id": sid}))),
+            daemon=True,
+        ).start()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Vixen AI Glass Command HUD")
+    parser.add_argument("--with-screen", action="store_true")
+    parser.add_argument("--hardware-doctor", action="store_true")
+    parser.add_argument("--tray", action="store_true", help="Placeholder tray mode (keeps idle cleanly)")
+    ns = parser.parse_args(argv)
+    if ns.tray:
+        return 0
+    load_css()
+    win = VixenHUD(with_screen=ns.with_screen, hardware_doctor=ns.hardware_doctor)
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

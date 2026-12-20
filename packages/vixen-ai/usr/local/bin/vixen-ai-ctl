@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Vixen AI CLI controller (`vixen-ai-ctl`)."""
+from __future__ import annotations
+
+import argparse
+import json
+import socket
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib")
+from vixen_ai.config import VALID_MODES, load_api_key, load_config, save_config  # noqa: E402
+from vixen_ai.gemini_client import GeminiClient  # noqa: E402
+from vixen_ai.security import AuditLog  # noqa: E402
+
+SOCKET_PATH = "/run/vixen-execd.sock"
+
+
+def daemon_call(payload: dict) -> dict:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(310)
+            sock.connect(SOCKET_PATH)
+            sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+            data = b""
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+                if b"\n" in data:
+                    break
+        return json.loads(data.decode("utf-8").strip())
+    except Exception as exc:
+        return {"ok": False, "error": f"vixen-execd unreachable: {exc}"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Vixen AI OS Controller")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_ask = sub.add_parser("ask", help="Send a prompt to Vixen AI")
+    p_ask.add_argument("prompt")
+    p_ask.add_argument("--mode", choices=VALID_MODES, default=None)
+    p_ask.add_argument("--yes", action="store_true", help="Pre-approve guarded actions")
+
+    p_mode = sub.add_parser("mode", help="Get or set autonomy mode")
+    p_mode.add_argument("value", nargs="?", choices=VALID_MODES)
+
+    sub.add_parser("kill", help="Immediately stop the active AI command")
+
+    p_rb = sub.add_parser("rollback", help="Roll back to a Btrfs snapshot")
+    p_rb.add_argument("snapshot_id", nargs="?")
+
+    p_audit = sub.add_parser("audit", help="Show recent AI audit log entries")
+    p_audit.add_argument("--tail", type=int, default=20)
+
+    sub.add_parser("doctor", help="Run Hardware Doctor diagnostics")
+    sub.add_parser("status", help="Show daemon & AI configuration status")
+
+    ns = parser.parse_args(argv)
+    cfg = load_config()
+
+    if ns.cmd == "status":
+        print(json.dumps({"config": cfg, "daemon": daemon_call({"action": "status"})}, indent=2))
+        return 0
+
+    if ns.cmd == "mode":
+        if ns.value is None:
+            print(cfg.get("mode"))
+            return 0
+        cfg["mode"] = ns.value
+        path = save_config(cfg)
+        print(f"mode={ns.value} (saved to {path})")
+        return 0
+
+    if ns.cmd == "kill":
+        print(json.dumps(daemon_call({"action": "kill"}), indent=2))
+        return 0
+
+    if ns.cmd == "rollback":
+        if not ns.snapshot_id:
+            print("Provide a snapshot ID from: vixen-snapshot list", file=sys.stderr)
+            return 2
+        print(json.dumps(daemon_call({"action": "rollback", "snapshot_id": ns.snapshot_id}), indent=2))
+        return 0
+
+    if ns.cmd == "audit":
+        for row in AuditLog().tail(ns.tail):
+            print(json.dumps(row, ensure_ascii=False))
+        return 0
+
+    if ns.cmd == "doctor":
+        try:
+            hw = subprocess.check_output(["/usr/local/sbin/vixen-hw-adapt", "report", "--json"], text=True)
+        except Exception:
+            hw = "{}"
+        client = GeminiClient(
+            provider=str(cfg.get("provider")),
+            model=str(cfg.get("model")),
+            api_key=load_api_key(),
+            local_llm_url=str(cfg.get("local_llm_url", "")),
+        )
+        print(json.dumps(client.ask("Diagnose this hardware and suggest fixes if needed.", system_context=hw), indent=2, ensure_ascii=False))
+        return 0
+
+    if ns.cmd == "ask":
+        mode = ns.mode or str(cfg.get("mode", "guarded"))
+        client = GeminiClient(
+            provider=str(cfg.get("provider")),
+            model=str(cfg.get("model")),
+            api_key=load_api_key(),
+            local_llm_url=str(cfg.get("local_llm_url", "")),
+        )
+        resp = client.ask(ns.prompt)
+        print(resp.get("reply", ""))
+        for act in resp.get("actions", []):
+            res = daemon_call({
+                "action": "execute",
+                "command": act["command"],
+                "summary": act.get("summary", ""),
+                "mode": mode,
+                "approved": ns.yes,
+            })
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

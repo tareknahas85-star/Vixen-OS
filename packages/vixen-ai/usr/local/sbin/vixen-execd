@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.0 — Audited Privileged Execution Daemon (`vixen-execd`).
+
+Listens on /run/vixen-execd.sock (Unix domain socket with SO_PEERCRED verification).
+Enforces all 4 silent architectural guardrails before executing commands, takes
+automatic Btrfs checkpoints on mutating tasks, supports instant PGID kill switch,
+and writes an append-only JSONL audit log.
+"""
+from __future__ import annotations
+
+import grp
+import json
+import os
+import pwd
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import uuid
+from typing import Callable, Dict, Optional
+
+sys.path.insert(0, "/usr/lib")
+from vixen_ai.config import load_config  # noqa: E402
+from vixen_ai.security import AuditLog, evaluate_execution_policy  # noqa: E402
+
+SOCKET_PATH = "/run/vixen-execd.sock"
+
+
+def _peer_authorized(conn: socket.socket) -> bool:
+    """Allow root or members of sudo / vixen-ai groups."""
+    try:
+        creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        _pid, uid, gid = struct.unpack("3i", creds)
+    except Exception:
+        return False
+    if uid == 0:
+        return True
+    try:
+        user = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return False
+    for gname in ("sudo", "vixen-ai"):
+        try:
+            g = grp.getgrnam(gname)
+            if gid == g.gr_gid or user in g.gr_mem:
+                return True
+        except KeyError:
+            pass
+    return False
+
+
+class ExecDaemonHandler:
+    """Core request processor (injectable for headless unit tests)."""
+
+    def __init__(
+        self,
+        audit_log: Optional[AuditLog] = None,
+        snapshot_fn: Optional[Callable[[str], Optional[str]]] = None,
+        runner_fn: Optional[Callable[[str], Dict[str, object]]] = None,
+        vixen_disk: Optional[str] = None,
+        rescue_file: str = "/run/vixen-rescue-unlocked",
+    ) -> None:
+        self.audit = audit_log or AuditLog()
+        self.snapshot_fn = snapshot_fn or self._default_snapshot
+        self.runner_fn = runner_fn or self._default_runner
+        self.vixen_disk = vixen_disk
+        self.rescue_file = rescue_file
+        self._lock = threading.Lock()
+        self._active_proc: Optional[subprocess.Popen[str]] = None
+
+    @staticmethod
+    def _default_snapshot(label: str) -> Optional[str]:
+        if not os.path.exists("/usr/local/sbin/vixen-snapshot"):
+            return None
+        try:
+            out = subprocess.check_output(
+                ["/usr/local/sbin/vixen-snapshot", "create", "--pre-ai", label],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            ).strip()
+            return out or None
+        except Exception:
+            return None
+
+    def _default_runner(self, command: str) -> Dict[str, object]:
+        kwargs = {"shell": True, "text": True, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        if hasattr(os, "setsid"):
+            kwargs["preexec_fn"] = os.setsid
+        proc = subprocess.Popen(command, **kwargs)  # type: ignore[call-overload]
+        with self._lock:
+            self._active_proc = proc
+        try:
+            stdout, stderr = proc.communicate(timeout=300)
+            return {"exit_code": proc.returncode, "stdout": stdout, "stderr": stderr}
+        except subprocess.TimeoutExpired:
+            self.kill_active()
+            return {"exit_code": 124, "stdout": "", "stderr": "Command timed out after 300s"}
+        finally:
+            with self._lock:
+                self._active_proc = None
+
+    def kill_active(self) -> Dict[str, object]:
+        with self._lock:
+            proc = self._active_proc
+        if proc is None:
+            return {"ok": True, "killed": False, "message": "No active AI command"}
+        try:
+            if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            else:
+                proc.kill()
+            return {"ok": True, "killed": True, "message": "Active command terminated"}
+        except Exception as exc:
+            return {"ok": False, "killed": False, "message": str(exc)}
+
+    def handle_request(self, req: Dict[str, object]) -> Dict[str, object]:
+        action = str(req.get("action", "status"))
+        if action == "status":
+            cfg = load_config()
+            with self._lock:
+                busy = self._active_proc is not None
+            return {"ok": True, "busy": busy, "mode": cfg.get("mode"), "provider": cfg.get("provider")}
+
+        if action == "kill":
+            return self.kill_active()
+
+        if action == "rollback":
+            snap_id = str(req.get("snapshot_id", "")).strip()
+            if not snap_id:
+                return {"ok": False, "error": "snapshot_id is required"}
+            res = subprocess.run(
+                ["/usr/local/sbin/vixen-snapshot", "rollback", snap_id],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return {"ok": res.returncode == 0, "stdout": res.stdout, "stderr": res.stderr}
+
+        if action == "execute":
+            command = str(req.get("command", "")).strip()
+            if not command:
+                return {"ok": False, "error": "command is required"}
+            cfg = load_config()
+            mode = str(req.get("mode") or cfg.get("mode") or "guarded")
+            tainted = bool(req.get("tainted", False))
+            approved = bool(req.get("approved", False))
+            summary = str(req.get("summary") or command[:80])
+            task_id = str(req.get("task_id") or uuid.uuid4().hex[:12])
+
+            decision = evaluate_execution_policy(
+                command=command,
+                mode=mode,
+                tainted=tainted,
+                approved=approved,
+                vixen_disk=self.vixen_disk,
+                rescue_file=self.rescue_file,
+            )
+            if not decision["allowed"]:
+                self.audit.append({
+                    "task_id": task_id,
+                    "mode": mode,
+                    "command": command,
+                    "tainted": tainted,
+                    "snapshot_id": None,
+                    "allowed": False,
+                    "code": decision["code"],
+                    "exit_code": None,
+                    "summary": summary,
+                })
+                return {"ok": False, "blocked": True, **decision}
+
+            snapshot_id: Optional[str] = None
+            if decision.get("needs_snapshot") and cfg.get("auto_snapshot", True):
+                snapshot_id = self.snapshot_fn(summary)
+
+            run_res = self.runner_fn(command)
+            self.audit.append({
+                "task_id": task_id,
+                "mode": mode,
+                "command": command,
+                "tainted": tainted,
+                "snapshot_id": snapshot_id,
+                "allowed": True,
+                "code": decision["code"],
+                "exit_code": run_res.get("exit_code"),
+                "summary": summary,
+            })
+            return {
+                "ok": run_res.get("exit_code") == 0,
+                "task_id": task_id,
+                "snapshot_id": snapshot_id,
+                "code": decision["code"],
+                **run_res,
+            }
+
+        return {"ok": False, "error": f"unknown action: {action}"}
+
+
+def serve(socket_path: str = SOCKET_PATH) -> int:
+    if os.path.exists(socket_path):
+        os.unlink(socket_path)
+    handler = ExecDaemonHandler()
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(socket_path)
+    os.chmod(socket_path, 0o660)
+    srv.listen(8)
+
+    def _handle_conn(conn: socket.socket) -> None:
+        with conn:
+            if not _peer_authorized(conn):
+                conn.sendall(json.dumps({"ok": False, "error": "unauthorized peer"}).encode("utf-8") + b"\n")
+                return
+            buf = b""
+            while True:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                if b"\n" in buf:
+                    break
+            try:
+                req = json.loads(buf.decode("utf-8").strip())
+                resp = handler.handle_request(req)
+            except Exception as exc:
+                resp = {"ok": False, "error": str(exc)}
+            conn.sendall(json.dumps(resp).encode("utf-8") + b"\n")
+
+    try:
+        while True:
+            conn, _ = srv.accept()
+            threading.Thread(target=_handle_conn, args=(conn,), daemon=True).start()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        srv.close()
+        if os.path.exists(socket_path):
+            os.unlink(socket_path)
+
+
+if __name__ == "__main__":
+    raise SystemExit(serve())

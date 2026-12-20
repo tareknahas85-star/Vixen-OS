@@ -1,0 +1,12 @@
+[Unit]
+Description=Vixen OS AI Audited Execution Daemon (vixen-execd)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/vixen-execd
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

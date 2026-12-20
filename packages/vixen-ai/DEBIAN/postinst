@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  configure)
+    for f in /usr/local/sbin/vixen-execd \
+             /usr/local/bin/vixen-hud \
+             /usr/local/bin/vixen-ai-ctl; do
+      [ -f "$f" ] && chmod 0755 "$f"
+    done
+    mkdir -p /var/log/vixen-ai
+    chmod 0750 /var/log/vixen-ai
+
+    mkdir -p /etc/systemd/system/multi-user.target.wants
+    if [ -f /etc/systemd/system/vixen-execd.service ]; then
+      ln -sf /etc/systemd/system/vixen-execd.service /etc/systemd/system/multi-user.target.wants/vixen-execd.service
+    fi
+    ;;
+esac
+
+exit 0
