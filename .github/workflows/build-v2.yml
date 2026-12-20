@@ -50,6 +50,7 @@ jobs:
             packages/vixen-core/usr/local/sbin/vixen-snapshot \
             packages/vixen-core/usr/local/sbin/vixen-vault \
             packages/vixen-core/usr/local/sbin/vixen-hw-adapt \
+            packages/vixen-core/etc/initramfs-tools/hooks/vixen-crypt \
             packages/vixen-core/etc/grub.d/45_vixen_snapshots \
             packages/vixen-core/DEBIAN/postinst \
             packages/vixen-theme/usr/local/bin/vixen-lock \
