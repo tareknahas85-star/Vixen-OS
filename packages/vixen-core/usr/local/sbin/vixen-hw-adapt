@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Vixen OS Boot Hardware Adaptation & Diagnostics Report.
+# Runs on every boot so the portable USB drive adapts cleanly to new laptops.
+set -euo pipefail
+
+HW_JSON="/run/vixen-hw.json"
+DPI_FILE="/run/vixen-dpi"
+TOUCHPAD_CONF="/etc/X11/xorg.conf.d/40-vixen-touchpad.conf"
+
+collect_report() {
+  python3 - <<'PY'
+import glob, json, os, shutil, subprocess, time
+
+def run(cmd):
+    if not shutil.which(cmd[0]):
+        return ""
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+def read_first(path):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except Exception:
+        return ""
+
+cpu_model = ""
+for line in read_first("/proc/cpuinfo").splitlines():
+    if line.lower().startswith("model name"):
+        cpu_model = line.split(":", 1)[1].strip()
+        break
+
+mem_kb = 0
+for line in read_first("/proc/meminfo").splitlines():
+    if line.startswith("MemTotal:"):
+        mem_kb = int(line.split()[1])
+        break
+
+display_modes = []
+for p in sorted(glob.glob("/sys/class/drm/card*-*/modes")):
+    mode = read_first(p).splitlines()
+    if mode:
+        display_modes.append({"output": os.path.basename(os.path.dirname(p)), "mode": mode[0]})
+
+# Suggest DPI based on highest horizontal resolution
+suggested_dpi = 96
+for item in display_modes:
+    try:
+        w = int(item["mode"].split("x", 1)[0])
+        if w >= 3200:
+            suggested_dpi = max(suggested_dpi, 168)
+        elif w >= 2560:
+            suggested_dpi = max(suggested_dpi, 120)
+    except Exception:
+        pass
+
+vixen_disk = run(["/usr/local/sbin/vixen-host-guard", "vixen-disk"])
+net_ifaces = [os.path.basename(p) for p in sorted(glob.glob("/sys/class/net/*")) if os.path.basename(p) != "lo"]
+
+report = {
+    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "dmi_vendor": read_first("/sys/class/dmi/id/sys_vendor"),
+    "dmi_product": read_first("/sys/class/dmi/id/product_name"),
+    "cpu_model": cpu_model,
+    "mem_total_mb": mem_kb // 1024,
+    "kernel": run(["uname", "-r"]),
+    "vixen_disk": vixen_disk,
+    "display_modes": display_modes,
+    "suggested_dpi": suggested_dpi,
+    "net_interfaces": net_ifaces,
+    "pci_devices": [l for l in run(["lspci", "-nn"]).splitlines()[:40]],
+    "usb_devices": [l for l in run(["lsusb"]).splitlines()[:40]],
+    "audio_cards": read_first("/proc/asound/cards").splitlines(),
+}
+print(json.dumps(report, indent=2))
+PY
+}
+
+cmd_apply() {
+  local json_out
+  json_out="$(collect_report)"
+  printf '%s\n' "$json_out" > "$HW_JSON"
+
+  local dpi
+  dpi="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("suggested_dpi",96))' "$HW_JSON" 2>/dev/null || echo 96)"
+  printf '%s\n' "$dpi" > "$DPI_FILE"
+
+  # Enable touchpad tap-to-click cleanly via drop-in if absent.
+  if [ ! -e "$TOUCHPAD_CONF" ]; then
+    mkdir -p "$(dirname "$TOUCHPAD_CONF")"
+    cat > "$TOUCHPAD_CONF" <<'EOF'
+Section "InputClass"
+    Identifier "vixen-touchpad"
+    MatchIsTouchpad "on"
+    Driver "libinput"
+    Option "Tapping" "on"
+    Option "NaturalScrolling" "true"
+EndSection
+EOF
+  fi
+}
+
+cmd_report() {
+  if [ "${1:-}" = "--json" ]; then
+    collect_report
+    return 0
+  fi
+  local data
+  data="$(collect_report)"
+  python3 - "$data" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+print(f"Machine    : {d.get('dmi_vendor','')} {d.get('dmi_product','')}".strip())
+print(f"CPU        : {d.get('cpu_model','unknown')}")
+print(f"Memory     : {d.get('mem_total_mb',0)} MiB")
+print(f"Kernel     : {d.get('kernel','unknown')}")
+print(f"Vixen Disk : {d.get('vixen_disk','unknown')}")
+print(f"DPI Hint   : {d.get('suggested_dpi',96)}")
+print(f"Network    : {', '.join(d.get('net_interfaces',[])) or 'none'}")
+PY
+}
+
+case "${1:-apply}" in
+  apply) cmd_apply ;;
+  report) shift; cmd_report "$@" ;;
+  *) echo "Usage: vixen-hw-adapt {apply | report [--json]}" >&2; exit 2 ;;
+esac

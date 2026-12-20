@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  configure)
+    for f in /usr/local/sbin/vixen-host-guard \
+             /usr/local/sbin/vixen-drive-guard \
+             /usr/local/sbin/vixen-snapshot \
+             /usr/local/sbin/vixen-vault \
+             /usr/local/sbin/vixen-hw-adapt \
+             /etc/grub.d/45_vixen_snapshots; do
+      [ -f "$f" ] && chmod 0755 "$f"
+    done
+
+    # Mask background flash writers (reversible via `systemctl unmask <unit>`).
+    mkdir -p /etc/systemd/system
+    for u in apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+      ln -sf /dev/null "/etc/systemd/system/$u"
+    done
+
+    # Enable Vixen core services cleanly (works both live and offline in chroot).
+    mkdir -p /etc/systemd/system/multi-user.target.wants
+    for svc in vixen-drive-guard.service vixen-hw-adapt.service; do
+      if [ -f "/etc/systemd/system/$svc" ]; then
+        ln -sf "/etc/systemd/system/$svc" "/etc/systemd/system/multi-user.target.wants/$svc"
+      fi
+    done
+    ;;
+esac
+
+exit 0

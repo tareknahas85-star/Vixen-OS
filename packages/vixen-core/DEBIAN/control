@@ -4,7 +4,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Tarek Nahas <tareknahas@live.com>
-Depends: systemd-zram-generator, btrfs-progs, cryptsetup, udev, rfkill, ufw, unattended-upgrades
+Depends: python3, systemd-zram-generator, btrfs-progs, cryptsetup, udev, rfkill, ufw, unattended-upgrades
 Description: Vixen OS v2 core tuning, Btrfs snapshot helpers, and Drive Guard
  Portable Debian 13 foundation package containing flash-friendly sysctl/udev/
  journald drop-ins, instant Btrfs checkpoint helpers, LUKS2 vault utilities,

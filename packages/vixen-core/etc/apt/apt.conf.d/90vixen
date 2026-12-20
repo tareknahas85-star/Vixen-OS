@@ -1,0 +1,2 @@
+// Vixen OS: skip translated package descriptions (smaller list downloads, fewer flash writes).
+Acquire::Languages "none";

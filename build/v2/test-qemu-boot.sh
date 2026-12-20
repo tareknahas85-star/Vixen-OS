@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Vixen OS v2.0 — Cold QEMU Boot Smoke Tester (BIOS + UEFI).
+# Boots disposable copies with cache=none so the host page cache cannot fake a PASS.
+set -euo pipefail
+
+IMAGE=""
+SSH_KEY=""
+TIMEOUT_SEC=180
+RAM_MB=2048
+
+usage() {
+  cat <<'EOF'
+Usage: test-qemu-boot.sh --image <path> --ssh-key <private-key-path> [--timeout <sec>]
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --image) IMAGE="$2"; shift 2 ;;
+    --ssh-key) SSH_KEY="$2"; shift 2 ;;
+    --timeout) TIMEOUT_SEC="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "FATAL: unknown option $1" >&2; usage; exit 2 ;;
+  esac
+done
+
+[ -f "$IMAGE" ] || { echo "FATAL: image not found: $IMAGE" >&2; exit 1; }
+[ -f "$SSH_KEY" ] || { echo "FATAL: ssh key not found: $SSH_KEY" >&2; exit 1; }
+chmod 600 "$SSH_KEY"
+
+find_ovmf() {
+  for cand in \
+    /usr/share/OVMF/OVMF_CODE_4M.fd \
+    /usr/share/OVMF/OVMF_CODE.fd \
+    /usr/share/ovmf/x64/OVMF_CODE.fd \
+    /usr/share/edk2/ovmf/OVMF_CODE.fd; do
+    [ -f "$cand" ] && { echo "$cand"; return 0; }
+  done
+  return 1
+}
+
+find_ovmf_vars() {
+  for cand in \
+    /usr/share/OVMF/OVMF_VARS_4M.fd \
+    /usr/share/OVMF/OVMF_VARS.fd \
+    /usr/share/ovmf/x64/OVMF_VARS.fd \
+    /usr/share/edk2/ovmf/OVMF_VARS.fd; do
+    [ -f "$cand" ] && { echo "$cand"; return 0; }
+  done
+  return 1
+}
+
+OVMF_CODE="$(find_ovmf || true)"
+OVMF_VARS="$(find_ovmf_vars || true)"
+[ -n "$OVMF_CODE" ] || { echo "FATAL: OVMF firmware not found" >&2; exit 1; }
+
+ACCEL_ARGS=(-accel tcg)
+if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+  ACCEL_ARGS=(-accel kvm -cpu host)
+fi
+
+WORK="$(mktemp -d /tmp/vixen-qemu-test.XXXXXX)"
+cleanup() {
+  set +e
+  if [ -n "${QEMU_PID:-}" ]; then
+    kill "$QEMU_PID" 2>/dev/null || true
+    wait "$QEMU_PID" 2>/dev/null || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+run_mode() {
+  local mode="$1"
+  local port="$2"
+  local disk="$WORK/${mode}.img"
+  cp --sparse=always "$IMAGE" "$disk"
+
+  local fw_args=()
+  if [ "$mode" = "uefi" ]; then
+    local vars="$WORK/OVMF_VARS_${mode}.fd"
+    if [ -n "$OVMF_VARS" ]; then
+      cp "$OVMF_VARS" "$vars"
+      fw_args=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$vars")
+    else
+      fw_args=(-bios "$OVMF_CODE")
+    fi
+  fi
+
+  echo "=== QEMU cold boot test: ${mode^^} (cache=none, port=${port}) ==="
+  qemu-system-x86_64 \
+    "${ACCEL_ARGS[@]}" \
+    -m "$RAM_MB" -smp 2 -nographic -serial "file:$WORK/${mode}-serial.log" \
+    "${fw_args[@]}" \
+    -drive "file=$disk,format=raw,cache=none,if=virtio" \
+    -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${port}-:22" \
+    -device virtio-net-pci,netdev=net0 \
+    >/dev/null 2>&1 &
+  QEMU_PID=$!
+
+  local ssh_opts=(-i "$SSH_KEY" -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR)
+  local start
+  start="$(date +%s)"
+  local connected=0
+  while [ $(( $(date +%s) - start )) -lt "$TIMEOUT_SEC" ]; do
+    if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+      echo "FATAL: QEMU exited prematurely in $mode mode" >&2
+      return 1
+    fi
+    if ssh "${ssh_opts[@]}" vixen@127.0.0.1 "true" 2>/dev/null; then
+      connected=1
+      break
+    fi
+    sleep 3
+  done
+
+  if [ "$connected" -ne 1 ]; then
+    echo "FATAL: SSH timeout after ${TIMEOUT_SEC}s in $mode mode" >&2
+    tail -n 40 "$WORK/${mode}-serial.log" 2>/dev/null || true
+    kill "$QEMU_PID" 2>/dev/null || true
+    wait "$QEMU_PID" 2>/dev/null || true
+    QEMU_PID=""
+    return 1
+  fi
+
+  ssh "${ssh_opts[@]}" vixen@127.0.0.1 'sudo bash -s' <<'REMOTE'
+set -euo pipefail
+FSTYPE="$(findmnt -no FSTYPE /)"
+OPTS="$(findmnt -no OPTIONS /)"
+echo "  root fstype=$FSTYPE opts=$OPTS"
+[ "$FSTYPE" = "btrfs" ]
+grep -q "zstd" <<<"$OPTS"
+grep -q "noatime" <<<"$OPTS"
+
+grep -q "zram0" /proc/swaps
+echo "  ok    zram0 active"
+
+systemctl is-active --quiet vixen-drive-guard.service
+systemctl is-active --quiet vixen-hw-adapt.service
+echo "  ok    vixen core services active"
+
+VDISK="$(/usr/local/sbin/vixen-host-guard vixen-disk)"
+echo "  ok    vixen-disk=$VDISK"
+case "$VDISK" in /dev/vd*|/dev/sd*) ;; *) exit 1 ;; esac
+
+set +e
+/usr/local/sbin/vixen-host-guard check-command "apt-get autoremove --purge" >/dev/null
+RC=$?
+set -e
+[ "$RC" -eq 10 ]
+echo "  ok    host-guard blocked apt-get autoremove --purge (exit=$RC)"
+
+/usr/local/sbin/vixen-snapshot list | grep -q "0000-factory-base"
+echo "  ok    factory snapshot present"
+REMOTE
+
+  ssh "${ssh_opts[@]}" vixen@127.0.0.1 'sudo systemctl poweroff' >/dev/null 2>&1 || true
+  wait "$QEMU_PID" 2>/dev/null || true
+  QEMU_PID=""
+  echo "=== PASS: ${mode^^} ==="
+}
+
+run_mode bios 22221
+run_mode uefi 22222
+echo "ALL_QEMU_BOOT_TESTS_PASSED"

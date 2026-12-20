@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Vixen OS Btrfs Snapshot & Rollback Helper.
+# Manages instant read-only CoW checkpoints in /.snapshots (subvolume @snapshots).
+set -euo pipefail
+
+SNAP_DIR="/.snapshots"
+FACTORY_ID="0000-factory-base"
+MAX_AUTO="${VIXEN_MAX_AUTO_SNAPSHOTS:-20}"
+
+die() { echo "FATAL: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "must run as root"; }
+
+slugify() {
+  local raw="${1:-checkpoint}"
+  echo "$raw" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40
+}
+
+prune_pre_ai() {
+  mapfile -t auto_snaps < <(
+    find "$SNAP_DIR" -maxdepth 1 -name '*-pre-ai-*.meta.json' -printf '%f\n' 2>/dev/null \
+      | sed 's/\.meta\.json$//' \
+      | sort
+  )
+  local count="${#auto_snaps[@]}"
+  if [ "$count" -le "$MAX_AUTO" ]; then
+    return 0
+  fi
+  local to_drop=$((count - MAX_AUTO))
+  local i
+  for ((i = 0; i < to_drop; i++)); do
+    local sid="${auto_snaps[$i]}"
+    [ "$sid" = "$FACTORY_ID" ] && continue
+    btrfs subvolume delete "$SNAP_DIR/$sid" >/dev/null 2>&1 || true
+    rm -f "$SNAP_DIR/$sid.meta.json"
+  done
+}
+
+cmd_create() {
+  need_root
+  local tag="manual"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --pre-ai) tag="pre-ai"; shift ;;
+      --manual) tag="manual"; shift ;;
+      *) break ;;
+    esac
+  done
+  local label="${*:-checkpoint}"
+  local slug
+  slug="$(slugify "$label")"
+  [ -n "$slug" ] || slug="checkpoint"
+
+  mkdir -p "$SNAP_DIR"
+  local ts id created_at kernel
+  ts="$(date -u +%Y%m%d-%H%M%S)"
+  id="${ts}-${tag}-${slug}"
+  created_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  kernel="$(uname -r)"
+
+  btrfs subvolume snapshot -r / "$SNAP_DIR/$id" >/dev/null
+  python3 - "$SNAP_DIR/$id.meta.json" "$id" "$created_at" "$tag" "$label" "$kernel" <<'PY'
+import json, sys
+path, sid, created_at, tag, label, kernel = sys.argv[1:7]
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump({"id": sid, "created_at": created_at, "tag": tag, "label": label, "kernel": kernel}, fh, indent=2)
+    fh.write("\n")
+PY
+
+  if [ "$tag" = "pre-ai" ]; then
+    prune_pre_ai
+  fi
+  echo "$id"
+}
+
+cmd_list() {
+  local as_json=0
+  [ "${1:-}" = "--json" ] && as_json=1
+  if [ ! -d "$SNAP_DIR" ]; then
+    [ "$as_json" -eq 1 ] && echo "[]"
+    return 0
+  fi
+
+  if [ "$as_json" -eq 1 ]; then
+    python3 - "$SNAP_DIR" <<'PY'
+import glob, json, os, sys
+snap_dir = sys.argv[1]
+items = []
+for meta_path in sorted(glob.glob(os.path.join(snap_dir, "*.meta.json")), reverse=True):
+    try:
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            items.append(json.load(fh))
+    except Exception:
+        pass
+print(json.dumps(items, indent=2))
+PY
+    return 0
+  fi
+
+  printf '%-36s %-8s %-20s %s\n' "ID" "TAG" "CREATED" "LABEL"
+  python3 - "$SNAP_DIR" <<'PY'
+import glob, json, os, sys
+snap_dir = sys.argv[1]
+for meta_path in sorted(glob.glob(os.path.join(snap_dir, "*.meta.json")), reverse=True):
+    try:
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        print(f"{d.get('id',''):<36} {d.get('tag',''):<8} {d.get('created_at',''):<20} {d.get('label','')}")
+    except Exception:
+        pass
+PY
+}
+
+cmd_rollback() {
+  need_root
+  local id="${1:-}"
+  shift || true
+  local do_reboot=0
+  [ "${1:-}" = "--reboot" ] && do_reboot=1
+  [ -n "$id" ] || die "usage: vixen-snapshot rollback <id> [--reboot]"
+  [ -d "$SNAP_DIR/$id" ] || die "snapshot not found: $id"
+
+  local root_src
+  root_src="$(findmnt -no SOURCE / | sed 's/\[.*\]//')"
+  [ -b "$root_src" ] || die "cannot determine root block device"
+
+  unshare --mount --propagation private -- bash -s "$root_src" "$id" <<'INNER'
+set -euo pipefail
+ROOT_SRC="$1"
+SNAP_ID="$2"
+TMP="$(mktemp -d /run/vixen-btrfs-top.XXXXXX)"
+cleanup() { set +e; umount "$TMP" 2>/dev/null; rmdir "$TMP" 2>/dev/null; }
+trap cleanup EXIT
+
+mount -o subvolid=5 "$ROOT_SRC" "$TMP"
+[ -d "$TMP/@snapshots/$SNAP_ID" ] || { echo "FATAL: @snapshots/$SNAP_ID missing" >&2; exit 1; }
+BROKEN="@broken-$(date -u +%Y%m%d-%H%M%S)"
+mv "$TMP/@" "$TMP/$BROKEN"
+btrfs subvolume snapshot "$TMP/@snapshots/$SNAP_ID" "$TMP/@" >/dev/null
+sync
+echo "Rolled back @ to snapshot $SNAP_ID (previous root saved as $BROKEN)."
+INNER
+
+  if [ "$do_reboot" -eq 1 ]; then
+    systemctl reboot
+  else
+    echo "Reboot to activate the restored snapshot."
+  fi
+}
+
+cmd_delete() {
+  need_root
+  local id="${1:-}"
+  [ -n "$id" ] || die "usage: vixen-snapshot delete <id>"
+  [ "$id" != "$FACTORY_ID" ] || die "refusing to delete protected factory baseline: $FACTORY_ID"
+  [ -d "$SNAP_DIR/$id" ] || die "snapshot not found: $id"
+  btrfs subvolume delete "$SNAP_DIR/$id" >/dev/null
+  rm -f "$SNAP_DIR/$id.meta.json"
+  echo "Deleted snapshot $id"
+}
+
+case "${1:-}" in
+  create) shift; cmd_create "$@" ;;
+  list) shift; cmd_list "$@" ;;
+  rollback) shift; cmd_rollback "$@" ;;
+  delete) shift; cmd_delete "$@" ;;
+  *) echo "Usage: vixen-snapshot {create [--pre-ai|--manual] <label> | list [--json] | rollback <id> [--reboot] | delete <id>}" >&2; exit 2 ;;
+esac

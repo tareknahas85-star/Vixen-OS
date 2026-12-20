@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Vixen OS LUKS2 Vault Manager.
+# Manages encrypted personal storage (vixen-vault) mapped to /dev/mapper/vixen_vault.
+set -euo pipefail
+
+MAPPER_NAME="vixen_vault"
+MAPPER_DEV="/dev/mapper/$MAPPER_NAME"
+MOUNT_DIR="/mnt/vixen-vault"
+
+die() { echo "FATAL: $*" >&2; exit 1; }
+
+find_vault_dev() {
+  local dev=""
+  dev="$(blkid -L vixen-vault 2>/dev/null || true)"
+  [ -n "$dev" ] && { echo "$dev"; return 0; }
+  dev="$(blkid -t PARTLABEL=vixen-vault -o device 2>/dev/null | head -n 1 || true)"
+  [ -n "$dev" ] && { echo "$dev"; return 0; }
+  return 1
+}
+
+cmd_status() {
+  local as_json=0
+  [ "${1:-}" = "--json" ] && as_json=1
+  local dev="" present=false unlocked=false mounted=false
+  if dev="$(find_vault_dev)"; then
+    present=true
+  fi
+  [ -e "$MAPPER_DEV" ] && unlocked=true
+  mountpoint -q "$MOUNT_DIR" 2>/dev/null && mounted=true
+
+  if [ "$as_json" -eq 1 ]; then
+    printf '{"present":%s,"unlocked":%s,"mounted":%s,"device":"%s","mountpoint":"%s"}\n' \
+      "$present" "$unlocked" "$mounted" "$dev" "$MOUNT_DIR"
+  else
+    echo "present=$present unlocked=$unlocked mounted=$mounted device=${dev:-none} mountpoint=$MOUNT_DIR"
+  fi
+}
+
+cmd_unlock() {
+  [ "$(id -u)" -eq 0 ] || die "must run as root"
+  local dev
+  dev="$(find_vault_dev)" || die "no vixen-vault partition found on this drive"
+  mkdir -p "$MOUNT_DIR"
+
+  if [ ! -e "$MAPPER_DEV" ]; then
+    if [ -t 0 ]; then
+      cryptsetup open --type luks2 "$dev" "$MAPPER_NAME"
+    elif [ -n "${DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+      zenity --password --title="Unlock Vixen Vault" | cryptsetup open --type luks2 --key-file=- "$dev" "$MAPPER_NAME"
+    else
+      die "no interactive TTY or graphical password prompt available"
+    fi
+  fi
+
+  if ! mountpoint -q "$MOUNT_DIR"; then
+    mount -o noatime "$MAPPER_DEV" "$MOUNT_DIR"
+  fi
+  install -d -m 0700 "$MOUNT_DIR/.vixen-secrets"
+  echo "Vault unlocked and mounted at $MOUNT_DIR"
+}
+
+cmd_lock() {
+  [ "$(id -u)" -eq 0 ] || die "must run as root"
+  sync
+  if mountpoint -q "$MOUNT_DIR"; then
+    umount "$MOUNT_DIR"
+  fi
+  if [ -e "$MAPPER_DEV" ]; then
+    cryptsetup close "$MAPPER_NAME"
+  fi
+  echo "Vault locked"
+}
+
+cmd_auto_lock() {
+  [ "$(id -u)" -eq 0 ] || exit 0
+  if mountpoint -q "$MOUNT_DIR" || [ -e "$MAPPER_DEV" ]; then
+    cmd_lock >/dev/null 2>&1 || true
+  fi
+}
+
+case "${1:-}" in
+  status) shift; cmd_status "$@" ;;
+  unlock) cmd_unlock ;;
+  lock) cmd_lock ;;
+  auto-lock) cmd_auto_lock ;;
+  *) echo "Usage: vixen-vault {status [--json] | unlock | lock | auto-lock}" >&2; exit 2 ;;
+esac

@@ -1,15 +1,43 @@
-# Vixen OS v2.0 — Build & CI Workspace
+# Vixen OS v2.0 — Build & CI Pipeline
 
-This directory will house the modular **Vixen OS v2.0** image builder and verification pipeline (implemented in Phase 2):
+Modular image builder, QEMU verifier, and release packaging for **Vixen OS v2.0** (GPT + Btrfs `zstd:3` + hybrid BIOS/UEFI GRUB).
 
-1. **Package build (`packages/build-debs.sh`):** compiles `vixen-core`, `vixen-theme`, `vixen-apps`, and `vixen-ai` into `out/debs/`.
-2. **Base & desktop image assembly:** uses `mmdebstrap` on Debian 13 (`trixie`) targeting a GPT disk image with:
-   - `p1` `bios_grub` (`1 MiB`)
-   - `p2` `VIXEN-ESP` FAT32 (`512 MiB`, `grub-install --force-extra-removable --no-nvram --uefi-secure-boot`)
-   - `p3` `vixen-root` Btrfs (`compress=zstd:3,noatime`) with `@`, `@home`, `@snapshots`, `@var-log`
-3. **Automated QEMU smoke tests:** cold-boots the built image with `cache=none` in both **BIOS** and **UEFI** modes.
-4. **Release artifacts:** compresses to `.img.xz` with `SHA256SUMS` via free GitHub Actions CI.
+## Quick Commands
 
-Legacy `v0.1.0-rc1` build scripts remain untouched under `build/guest/` and `build/host/` until `v2.0.0` completes real-hardware verification.
+### 1. Run Local Unit Tests (Windows or Linux)
+```bash
+python -m unittest discover -s tests -v
+```
 
-See [`docs/v2/ARCHITECTURE.md`](../../docs/v2/ARCHITECTURE.md) and [`docs/v2/DESIGN-SYSTEM.md`](../../docs/v2/DESIGN-SYSTEM.md).
+### 2. Build Debian Packages (Linux / CI / WSL)
+```bash
+bash packages/build-debs.sh
+# Outputs: out/debs/vixen-{core,theme,apps,ai}_2.0.0~alpha1_all.deb
+```
+
+### 3. Build Bootable Btrfs `zstd:3` Image (Linux / CI)
+```bash
+# Minimal core test image (4 GiB sparse) with debug SSH key for QEMU tests
+sudo bash build/v2/build-image.sh --profile core --debug-pubkey /tmp/test_key.pub
+
+# Full image (8 GiB sparse) including vixen-theme and hardware firmware
+sudo bash build/v2/build-image.sh --profile full --size-gb 8
+```
+
+### 4. Cold-Boot Smoke Test (BIOS + UEFI, `cache=none`)
+```bash
+bash build/v2/test-qemu-boot.sh --image out/vixen-os-2.0.0-alpha1-core.img --ssh-key /tmp/test_key
+```
+
+### 5. Compress Release Artifact + SHA256SUMS
+```bash
+bash build/v2/release-img.sh --image out/vixen-os-2.0.0-alpha1-full.img --out-dir dist
+```
+
+## Automated CI
+See [`.github/workflows/build-v2.yml`](../../.github/workflows/build-v2.yml):
+1. **`validate`**: runs `shellcheck`, unit tests, and builds all 4 `.deb` packages.
+2. **`build-and-test`**: builds a Debian 13 Btrfs `zstd:3` image and cold-boots it in QEMU under both **BIOS** and **UEFI**.
+3. Optional release packaging runs on manual `workflow_dispatch` with `build_release_image: true`.
+
+Legacy `v0.1.0-rc1` scripts remain untouched under `build/guest/` and `build/host/` until `v2.0.0` completes real-hardware verification.

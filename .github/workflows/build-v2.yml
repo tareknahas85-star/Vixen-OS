@@ -1,0 +1,139 @@
+name: Build Vixen OS v2
+
+on:
+  push:
+    branches: [v2]
+    tags: ["v2*"]
+  pull_request:
+    branches: [v2]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Image profile to build"
+        required: false
+        default: "core"
+        type: choice
+        options:
+          - core
+          - full
+      version:
+        description: "Version string"
+        required: false
+        default: "2.0.0-alpha1"
+        type: string
+      build_release_image:
+        description: "Also build clean non-debug release .img.xz + SHA256SUMS"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Lint, Test & Build .deb Packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q shellcheck dpkg
+
+      - name: ShellCheck v2 scripts
+        run: |
+          shellcheck -S warning \
+            packages/build-debs.sh \
+            packages/vixen-core/usr/local/sbin/vixen-snapshot \
+            packages/vixen-core/usr/local/sbin/vixen-vault \
+            packages/vixen-core/usr/local/sbin/vixen-hw-adapt \
+            packages/vixen-core/etc/grub.d/45_vixen_snapshots \
+            packages/vixen-core/DEBIAN/postinst \
+            build/v2/build-image.sh \
+            build/v2/test-qemu-boot.sh \
+            build/v2/release-img.sh
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build Debian packages
+        run: bash packages/build-debs.sh
+
+      - name: Upload .deb packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: vixen-v2-debs
+          path: out/debs/*.deb
+          retention-days: 14
+
+  build-and-test:
+    name: Build Btrfs Image & QEMU Boot Test
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built .deb packages
+        uses: actions/download-artifact@v4
+        with:
+          name: vixen-v2-debs
+          path: out/debs
+
+      - name: Install image build & QEMU tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q \
+            mmdebstrap btrfs-progs gdisk dosfstools parted \
+            qemu-system-x86 ovmf xz-utils openssh-client debian-archive-keyring
+
+      - name: Generate ephemeral CI SSH key for QEMU verification
+        run: |
+          rm -f /tmp/ci_key /tmp/ci_key.pub
+          ssh-keygen -t ed25519 -N "" -f /tmp/ci_key -C "vixen-ci" >/dev/null
+
+      - name: Build debug test image
+        env:
+          PROFILE: ${{ inputs.profile || 'core' }}
+          VERSION: ${{ inputs.version || '2.0.0-alpha1' }}
+        run: |
+          sudo bash build/v2/build-image.sh \
+            --profile "$PROFILE" \
+            --version "$VERSION" \
+            --debug-pubkey /tmp/ci_key.pub \
+            --out out/vixen-test.img
+
+      - name: Cold-boot test in QEMU (BIOS + UEFI, cache=none)
+        run: |
+          bash build/v2/test-qemu-boot.sh \
+            --image out/vixen-test.img \
+            --ssh-key /tmp/ci_key
+
+      - name: Build clean release image (.img.xz + SHA256SUMS)
+        if: ${{ inputs.build_release_image == true || startsWith(github.ref, 'refs/tags/v2') }}
+        env:
+          PROFILE: ${{ inputs.profile || 'core' }}
+          VERSION: ${{ inputs.version || '2.0.0-alpha1' }}
+        run: |
+          sudo rm -f out/vixen-test.img
+          sudo bash build/v2/build-image.sh \
+            --profile "$PROFILE" \
+            --version "$VERSION" \
+            --out "out/vixen-os-${VERSION}-${PROFILE}.img"
+          bash build/v2/release-img.sh \
+            --image "out/vixen-os-${VERSION}-${PROFILE}.img" \
+            --out-dir dist
+
+      - name: Upload release image artifact
+        if: ${{ inputs.build_release_image == true || startsWith(github.ref, 'refs/tags/v2') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vixen-v2-release-image
+          path: |
+            dist/*.img.xz
+            dist/SHA256SUMS
+          retention-days: 14

@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Vixen OS Host Disk Protection Wall.
+
+Guards against commands or device writes that could modify the host machine's
+internal disks, UEFI NVRAM, or Vixen's own boot/ESP partitions.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import posixpath
+import re
+import shlex
+import subprocess
+import sys
+import time
+from typing import Dict, List, Optional, Tuple
+
+DEFAULT_RESCUE_FILE = "/run/vixen-rescue-unlocked"
+
+DESTRUCTIVE_DISK_CMDS = {
+    "dd",
+    "sgdisk",
+    "gdisk",
+    "fdisk",
+    "sfdisk",
+    "parted",
+    "wipefs",
+    "blkdiscard",
+    "shred",
+    "badblocks",
+}
+
+EFI_MUTATING_SHORT_FLAGS = set("cBboOtTnNaAeEuL")
+EFI_MUTATING_LONG_FLAGS = {
+    "--create",
+    "--delete-bootnum",
+    "--bootnum",
+    "--bootorder",
+    "--delete-bootorder",
+    "--timeout",
+    "--delete-timeout",
+    "--bootnext",
+    "--delete-bootnext",
+    "--active",
+    "--inactive",
+    "--edd",
+    "--edd-device",
+    "--unicode",
+    "--label",
+    "--remove-dups",
+}
+
+CRYPT_DESTRUCTIVE_SUBCMDS = {"luksFormat", "luksErase", "erase", "reencrypt"}
+PROTECTED_ROOT_PATHS = {"/", "/*", "/boot", "/boot/*", "/boot/efi", "/boot/efi/*"}
+
+RE_DEV_PATH = re.compile(r"/dev/(?:nvme\d+n\d+(?:p\d+)?|mmcblk\d+(?:p\d+)?|[hsv]d[a-z]+\d*|vd[a-z]+\d*)")
+RE_SUBSHELL = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+RE_REDIRECT_DEV = re.compile(r">>?\s*(/dev/[^\s;&|]+)")
+RE_SPLIT_OPS = re.compile(r"(?:&&|\|\||;|\||\n)")
+
+
+def strip_subvol(source: str) -> str:
+    """Turn '/dev/sdb3[/@]' into '/dev/sdb3'."""
+    return source.split("[", 1)[0].strip()
+
+
+def split_dev_parent_and_part(dev: str) -> Tuple[str, Optional[int]]:
+    """Return (parent_disk, partition_number_or_None) for a Linux block path."""
+    norm = posixpath.normpath(dev.strip())
+    m = re.match(r"^(/dev/(?:nvme\d+n\d+|mmcblk\d+))p(\d+)$", norm)
+    if m:
+        return m.group(1), int(m.group(2))
+    m = re.match(r"^(/dev/(?:nvme\d+n\d+|mmcblk\d+))$", norm)
+    if m:
+        return m.group(1), None
+    m = re.match(r"^(/dev/[hsv]d[a-z]+)(\d+)$", norm)
+    if m:
+        return m.group(1), int(m.group(2))
+    m = re.match(r"^(/dev/[hsv]d[a-z]+)$", norm)
+    if m:
+        return m.group(1), None
+    return norm, None
+
+
+def detect_vixen_disk() -> Optional[str]:
+    """Resolve the parent disk backing '/' via findmnt + lsblk."""
+    try:
+        src = subprocess.check_output(
+            ["findmnt", "-no", "SOURCE", "/"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        src = strip_subvol(src)
+        if not src.startswith("/dev/"):
+            return None
+        pk = subprocess.check_output(
+            ["lsblk", "-no", "PKNAME", src],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if pk:
+            return f"/dev/{pk.splitlines()[0].strip()}"
+        parent, _ = split_dev_parent_and_part(src)
+        return parent
+    except Exception:
+        return None
+
+
+def load_rescue_unlock(rescue_file: str, target_parent: str) -> bool:
+    """Return True iff rescue_file holds a valid, unexpired unlock for target_parent."""
+    if not rescue_file or not os.path.isfile(rescue_file):
+        return False
+    try:
+        with open(rescue_file, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        unlocked_disk = posixpath.normpath(str(data.get("disk", "")))
+        expires_at = float(data.get("expires_at", 0))
+        return unlocked_disk == posixpath.normpath(target_parent) and expires_at > time.time()
+    except Exception:
+        return False
+
+
+def check_device(
+    dev: str,
+    vixen_disk: Optional[str],
+    rescue_file: str = DEFAULT_RESCUE_FILE,
+) -> Dict[str, object]:
+    """Validate whether writing to block device `dev` is permitted."""
+    norm = posixpath.normpath(dev.strip())
+    if not norm.startswith("/dev/"):
+        return {"allowed": True, "code": "OK", "reason": "Not a block device path"}
+
+    # Safe pseudo-devices
+    if norm in {"/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/full", "/dev/stdout", "/dev/stderr", "/dev/tty"}:
+        return {"allowed": True, "code": "OK", "reason": "Safe character device"}
+
+    parent, part = split_dev_parent_and_part(norm)
+
+    if not vixen_disk:
+        return {
+            "allowed": False,
+            "code": "BLOCK_UNKNOWN_BOOT_DISK",
+            "reason": f"Could not determine Vixen boot disk; refusing write to {norm}",
+        }
+
+    vixen_norm = posixpath.normpath(vixen_disk)
+
+    if parent != vixen_norm:
+        if load_rescue_unlock(rescue_file, parent):
+            return {
+                "allowed": True,
+                "code": "OK_RESCUE_UNLOCKED",
+                "reason": f"Rescue mode unlocked for {parent}",
+            }
+        return {
+            "allowed": False,
+            "code": "BLOCK_HOST_DISK_WRITE",
+            "reason": f"Blocked write to non-Vixen disk {norm} (Vixen booted from {vixen_norm})",
+        }
+
+    # Even on Vixen's own disk, protect raw GPT/MBR and boot partitions (p1 bios_grub, p2 ESP)
+    if part is None:
+        return {
+            "allowed": False,
+            "code": "BLOCK_VIXEN_RAW_DISK",
+            "reason": f"Blocked raw disk write to Vixen parent disk {norm}",
+        }
+    if part in {1, 2}:
+        return {
+            "allowed": False,
+            "code": "BLOCK_VIXEN_BOOT_PART",
+            "reason": f"Blocked write to protected Vixen boot partition {norm} (p{part})",
+        }
+
+    return {"allowed": True, "code": "OK", "reason": f"Allowed on Vixen data partition {norm}"}
+
+
+def _strip_cmd_prefix(tokens: List[str]) -> List[str]:
+    """Strip env assignments and privilege wrappers like sudo/env/pkexec."""
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if "=" in tok and not tok.startswith("-") and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+            i += 1
+            continue
+        base = os.path.basename(tok)
+        if base in {"sudo", "pkexec", "env", "nohup", "setsid", "timeout"}:
+            i += 1
+            # Skip short/long options attached to wrapper
+            while i < len(tokens) and tokens[i].startswith("-"):
+                i += 1
+            if base == "timeout" and i < len(tokens) and re.match(r"^\d+[smhd]?$", tokens[i]):
+                i += 1
+            continue
+        break
+    return tokens[i:]
+
+
+def _check_segment(segment: str, vixen_disk: Optional[str], rescue_file: str) -> Dict[str, object]:
+    """Evaluate a single shell command segment."""
+    seg = segment.strip()
+    if not seg:
+        return {"allowed": True, "code": "OK", "reason": "Empty segment"}
+
+    # Check shell output redirections straight to /dev/...
+    for redir_target in RE_REDIRECT_DEV.findall(seg):
+        res = check_device(redir_target, vixen_disk, rescue_file)
+        if not res["allowed"]:
+            return {
+                "allowed": False,
+                "code": "BLOCK_PROTECTED_DISK_WRITE",
+                "reason": str(res["reason"]),
+            }
+
+    try:
+        tokens = shlex.split(seg, comments=True)
+    except ValueError:
+        tokens = seg.split()
+
+    tokens = _strip_cmd_prefix(tokens)
+    if not tokens:
+        return {"allowed": True, "code": "OK", "reason": "No executable token"}
+
+    cmd = os.path.basename(tokens[0])
+    args = tokens[1:]
+
+    # 1. Block apt/apt-get autoremove --purge
+    if cmd in {"apt", "apt-get"}:
+        if "autoremove" in args and any(a == "--purge" or a == "purge" for a in args):
+            return {
+                "allowed": False,
+                "code": "BLOCK_APT_AUTOREMOVE_PURGE",
+                "reason": "apt autoremove --purge is forbidden on Vixen OS (remove packages by exact name only).",
+            }
+
+    # 2. Block UEFI NVRAM mutations via efibootmgr
+    if cmd == "efibootmgr":
+        for a in args:
+            if a in EFI_MUTATING_LONG_FLAGS:
+                return {
+                    "allowed": False,
+                    "code": "BLOCK_NVRAM_WRITE",
+                    "reason": f"UEFI NVRAM mutation via efibootmgr ({a}) is forbidden on Vixen OS.",
+                }
+            if a.startswith("-") and not a.startswith("--"):
+                for ch in a[1:]:
+                    if ch in EFI_MUTATING_SHORT_FLAGS:
+                        return {
+                            "allowed": False,
+                            "code": "BLOCK_NVRAM_WRITE",
+                            "reason": f"UEFI NVRAM mutation via efibootmgr (-{ch}) is forbidden on Vixen OS.",
+                        }
+
+    # 3. Guard grub-install
+    if cmd == "grub-install":
+        has_removable = any(a in {"--removable", "--force-extra-removable"} for a in args)
+        has_no_nvram = "--no-nvram" in args
+        is_efi = any(a == "--target=x86_64-efi" or a == "x86_64-efi" for a in args)
+        if not has_removable:
+            return {
+                "allowed": False,
+                "code": "BLOCK_GRUB_UNSAFE",
+                "reason": "grub-install must include --removable or --force-extra-removable on Vixen OS.",
+            }
+        if is_efi and not has_no_nvram:
+            return {
+                "allowed": False,
+                "code": "BLOCK_GRUB_UNSAFE",
+                "reason": "UEFI grub-install must include --no-nvram on Vixen OS.",
+            }
+        for a in args:
+            if a.startswith("/dev/"):
+                parent, _ = split_dev_parent_and_part(a)
+                if not vixen_disk or posixpath.normpath(parent) != posixpath.normpath(vixen_disk):
+                    return {
+                        "allowed": False,
+                        "code": "BLOCK_GRUB_UNSAFE",
+                        "reason": f"grub-install may only target Vixen boot disk ({vixen_disk}), got {a}.",
+                    }
+
+    # 4. Block catastrophic rm -rf / or /boot /boot/efi
+    if cmd == "rm":
+        flags = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
+        recursive = ("r" in flags) or ("R" in flags) or ("--recursive" in args)
+        if recursive:
+            for a in args:
+                if a.startswith("-"):
+                    continue
+                if a in PROTECTED_ROOT_PATHS or posixpath.normpath(a) in {"/", "/boot", "/boot/efi"}:
+                    return {
+                        "allowed": False,
+                        "code": "BLOCK_ROOT_WIPE",
+                        "reason": f"Blocked recursive removal targeting protected system path: {a}",
+                    }
+
+    # 5. Block destructive disk/filesystem commands on protected devices
+    is_mkfs = cmd.startswith("mkfs") or cmd == "mke2fs"
+    is_crypt_destructive = cmd == "cryptsetup" and any(a in CRYPT_DESTRUCTIVE_SUBCMDS for a in args)
+
+    if cmd == "dd":
+        for a in args:
+            if a.startswith("of=/dev/"):
+                target = a[3:]
+                res = check_device(target, vixen_disk, rescue_file)
+                if not res["allowed"]:
+                    return {
+                        "allowed": False,
+                        "code": "BLOCK_PROTECTED_DISK_WRITE",
+                        "reason": str(res["reason"]),
+                    }
+    elif is_mkfs or is_crypt_destructive or cmd in DESTRUCTIVE_DISK_CMDS:
+        for dev_match in RE_DEV_PATH.findall(seg):
+            res = check_device(dev_match, vixen_disk, rescue_file)
+            if not res["allowed"]:
+                return {
+                    "allowed": False,
+                    "code": "BLOCK_PROTECTED_DISK_WRITE",
+                    "reason": str(res["reason"]),
+                }
+
+    return {"allowed": True, "code": "OK", "reason": "Command passed host protection policy"}
+
+
+def check_command(
+    command: str,
+    vixen_disk: Optional[str],
+    rescue_file: str = DEFAULT_RESCUE_FILE,
+) -> Dict[str, object]:
+    """Evaluate a full shell command line including chained operators and subshells."""
+    segments: List[str] = []
+    # Check nested $(...) and `...` subshells first
+    for m in RE_SUBSHELL.finditer(command):
+        inner = m.group(1) or m.group(2) or ""
+        if inner.strip():
+            segments.extend(RE_SPLIT_OPS.split(inner))
+    segments.extend(RE_SPLIT_OPS.split(command))
+
+    for seg in segments:
+        res = _check_segment(seg, vixen_disk, rescue_file)
+        if not res["allowed"]:
+            return res
+
+    return {"allowed": True, "code": "OK", "reason": "Command passed host protection policy"}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Vixen OS Host Disk Protection Wall")
+    parser.add_argument("--vixen-disk", default=None, help="Override detected Vixen boot disk (e.g. /dev/sdb)")
+    parser.add_argument("--rescue-file", default=DEFAULT_RESCUE_FILE, help="Path to rescue unlock JSON file")
+
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("vixen-disk", help="Print the parent disk backing /")
+    p_dev = sub.add_parser("check-device", help="Check whether writing to a block device is allowed")
+    p_dev.add_argument("device")
+    p_cmd = sub.add_parser("check-command", help="Check whether a shell command is allowed")
+    p_cmd.add_argument("command")
+
+    ns = parser.parse_args(argv)
+    vixen_disk = ns.vixen_disk or detect_vixen_disk()
+
+    if ns.action == "vixen-disk":
+        if not vixen_disk:
+            print("ERROR: unable to detect Vixen boot disk", file=sys.stderr)
+            return 1
+        print(vixen_disk)
+        return 0
+
+    if ns.action == "check-device":
+        result = check_device(ns.device, vixen_disk, ns.rescue_file)
+        print(json.dumps(result))
+        return 0 if result["allowed"] else 10
+
+    if ns.action == "check-command":
+        result = check_command(ns.command, vixen_disk, ns.rescue_file)
+        print(json.dumps(result))
+        return 0 if result["allowed"] else 10
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

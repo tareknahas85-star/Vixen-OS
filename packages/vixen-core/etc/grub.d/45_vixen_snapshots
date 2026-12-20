@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Vixen OS GRUB generator: lists read-only Btrfs snapshots in /.snapshots
+# as bootable rollback entries. Safe during chroot builds (exits 0 silently
+# when no snapshots exist yet).
+set -euo pipefail
+
+SNAP_DIR="/.snapshots"
+[ -d "$SNAP_DIR" ] || exit 0
+
+ROOT_UUID="$(findmnt -no UUID / 2>/dev/null || true)"
+[ -n "$ROOT_UUID" ] || exit 0
+
+# Collect snapshots that contain a valid /etc/os-release (newest first).
+mapfile -t SNAPS < <(
+  find "$SNAP_DIR" -mindepth 2 -maxdepth 2 -name os-release -path "$SNAP_DIR/*/etc/os-release" 2>/dev/null \
+    | sed "s|^$SNAP_DIR/||;s|/etc/os-release$||" \
+    | sort -r
+)
+[ "${#SNAPS[@]}" -gt 0 ] || exit 0
+
+VMLINUZ="$(find /boot -maxdepth 1 -name 'vmlinuz-*' -type f | sort -V | tail -n 1 || true)"
+INITRD="$(find /boot -maxdepth 1 -name 'initrd.img-*' -type f | sort -V | tail -n 1 || true)"
+[ -n "$VMLINUZ" ] && [ -n "$INITRD" ] || exit 0
+
+VML_REL="${VMLINUZ#/boot}"
+INI_REL="${INITRD#/boot}"
+
+echo "submenu 'Vixen OS — Rollback Snapshots' --class vixen-rollback {"
+for id in "${SNAPS[@]}"; do
+  meta="$SNAP_DIR/$id.meta.json"
+  label="$id"
+  if [ -f "$meta" ] && command -v python3 >/dev/null 2>&1; then
+    parsed="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("label") or d.get("id") or "")' "$meta" 2>/dev/null || true)"
+    [ -n "$parsed" ] && label="$id ($parsed)"
+  fi
+  # Strip single quotes so GRUB config syntax stays valid.
+  safe_label="${label//\'/}"
+  cat <<EOF
+  menuentry 'Snapshot: ${safe_label}' --class snapshot {
+    insmod gzio
+    insmod part_gpt
+    insmod btrfs
+    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+    linux /@snapshots/${id}/boot${VML_REL} root=UUID=${ROOT_UUID} ro rootflags=subvol=@snapshots/${id},compress=zstd:3,noatime quiet
+    initrd /@snapshots/${id}/boot${INI_REL}
+  }
+EOF
+done
+echo "}"
