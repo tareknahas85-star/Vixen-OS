@@ -1,0 +1,5 @@
+#!/bin/sh
+xsetroot -solid "#0B192C" 2>/dev/null || true
+setxkbmap -layout us,ar -option grp:alt_shift_toggle 2>/dev/null || true
+xfwm4 --daemon 2>/dev/null || true
+exec /usr/local/bin/vixen-setup
