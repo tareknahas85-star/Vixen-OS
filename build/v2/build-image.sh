@@ -68,8 +68,13 @@ die() { echo "FATAL: $*" >&2; exit 1; }
 DEB_CORE="$(ls "$ROOT_DIR"/out/debs/vixen-core_*.deb 2>/dev/null | head -n 1 || true)"
 [ -f "$DEB_CORE" ] || die "missing vixen-core .deb in out/debs/ (run packages/build-debs.sh)"
 if [ "$PROFILE" = "full" ]; then
-  DEB_THEME="$(ls "$ROOT_DIR"/out/debs/vixen-theme_*.deb 2>/dev/null | head -n 1 || true)"
-  [ -f "$DEB_THEME" ] || die "missing vixen-theme .deb in out/debs/"
+  for pkg in vixen-theme vixen-apps vixen-ai; do
+    found="$(ls "$ROOT_DIR"/out/debs/${pkg}_*.deb 2>/dev/null | head -n 1 || true)"
+    [ -f "$found" ] || die "missing ${pkg} .deb in out/debs/ (run packages/build-debs.sh)"
+  done
+  DEB_THEME="$(ls "$ROOT_DIR"/out/debs/vixen-theme_*.deb 2>/dev/null | head -n 1)"
+  DEB_APPS="$(ls "$ROOT_DIR"/out/debs/vixen-apps_*.deb 2>/dev/null | head -n 1)"
+  DEB_AI="$(ls "$ROOT_DIR"/out/debs/vixen-ai_*.deb 2>/dev/null | head -n 1)"
 fi
 
 cleanup() {
@@ -195,21 +200,33 @@ cp "$DEB_CORE" "$MNT/tmp/vixen-debs/"
 DEB_INSTALL=("/tmp/vixen-debs/$(basename "$DEB_CORE")")
 
 if [ "$PROFILE" = "full" ]; then
-  cp "$DEB_THEME" "$MNT/tmp/vixen-debs/"
-  DEB_INSTALL+=("/tmp/vixen-debs/$(basename "$DEB_THEME")")
+  cp "$DEB_THEME" "$DEB_APPS" "$DEB_AI" "$MNT/tmp/vixen-debs/"
+  DEB_INSTALL+=(
+    "/tmp/vixen-debs/$(basename "$DEB_THEME")"
+    "/tmp/vixen-debs/$(basename "$DEB_APPS")"
+    "/tmp/vixen-debs/$(basename "$DEB_AI")"
+  )
 fi
 
 in_target apt-get install -y -q --no-install-recommends "${DEB_INSTALL[@]}"
 rm -rf "$MNT/tmp/vixen-debs"
 
 if [ "$PROFILE" = "full" ]; then
-  log "Installing firmware and portable audio/wireless support (full profile)"
+  log "Installing XFCE 4.20 desktop, fonts, audio, wireless, printing, and firmware (full profile)"
   in_target apt-get install -y -q --no-install-recommends \
+    xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
+    python3-gi gir1.2-gtk-3.0 xdotool wmctrl scrot libnotify-bin dunst \
+    network-manager-gnome blueman pavucontrol \
     wpasupplicant wireless-regdb iw rfkill \
     firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
     firmware-misc-nonfree firmware-amd-graphics amd64-microcode \
     pipewire-audio alsa-utils dbus-user-session xdg-user-dirs \
-    ntfs-3g exfatprogs bluez firefox-esr
+    ntfs-3g exfatprogs bluez firefox-esr firefox-esr-l10n-ar \
+    fonts-ibm-plex fonts-noto-core fonts-noto-color-emoji fonts-jetbrains-mono \
+    cups printer-driver-gutenprint
+  if [ -z "$DEBUG_PUBKEY" ]; then
+    date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
+  fi
 fi
 
 # --------------------------- kernel + GRUB -----------------------------------
@@ -295,6 +312,12 @@ chk "initramfs policy is MODULES=most"           'grep -qs "^MODULES=most" "$MNT
 chk "machine-id is empty"                        '[ ! -s "$MNT/etc/machine-id" ]'
 chk "no swap entry in /etc/fstab"                '! grep -qsE "^[^#].*\sswap\s" "$MNT/etc/fstab"'
 chk "vixen-core installed via dpkg"              '[ "$(in_target dpkg-query -W -f="\${Status}" vixen-core 2>/dev/null)" = "install ok installed" ]'
+if [ "$PROFILE" = "full" ]; then
+  for p in vixen-theme vixen-apps vixen-ai; do
+    chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
+  done
+  chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
+fi
 chk "factory snapshot 0000-factory-base exists"  '[ -d "$MNT/.snapshots/0000-factory-base" ]'
 
 for sv in @ @home @snapshots @var-log; do

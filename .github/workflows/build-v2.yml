@@ -52,9 +52,29 @@ jobs:
             packages/vixen-core/usr/local/sbin/vixen-hw-adapt \
             packages/vixen-core/etc/grub.d/45_vixen_snapshots \
             packages/vixen-core/DEBIAN/postinst \
+            packages/vixen-theme/usr/local/bin/vixen-lock \
+            packages/vixen-theme/DEBIAN/postinst \
+            packages/vixen-apps/usr/local/sbin/vixen-privacy \
+            packages/vixen-apps/usr/local/sbin/vixen-setup-apply \
+            packages/vixen-apps/DEBIAN/postinst \
+            packages/vixen-ai/DEBIAN/postinst \
             build/v2/build-image.sh \
             build/v2/test-qemu-boot.sh \
             build/v2/release-img.sh
+
+      - name: Compile-check all Python files
+        run: |
+          python3 -m py_compile \
+            packages/vixen-core/usr/local/sbin/vixen-host-guard \
+            packages/vixen-core/usr/local/sbin/vixen-drive-guard \
+            packages/vixen-theme/usr/local/bin/vixen-theme-apply \
+            packages/vixen-apps/usr/lib/vixen_apps/*.py \
+            packages/vixen-apps/usr/local/bin/vixen-setup \
+            packages/vixen-apps/usr/local/bin/vixen-control \
+            packages/vixen-ai/usr/lib/vixen_ai/*.py \
+            packages/vixen-ai/usr/local/sbin/vixen-execd \
+            packages/vixen-ai/usr/local/bin/vixen-ai-ctl \
+            packages/vixen-ai/usr/local/bin/vixen-hud
 
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v

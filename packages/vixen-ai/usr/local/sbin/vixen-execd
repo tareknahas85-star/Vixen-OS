@@ -8,10 +8,14 @@ and writes an append-only JSONL audit log.
 """
 from __future__ import annotations
 
-import grp
+try:
+    import grp
+    import pwd
+except ImportError:  # Windows unit tests
+    grp = None  # type: ignore[assignment]
+    pwd = None  # type: ignore[assignment]
 import json
 import os
-import pwd
 import signal
 import socket
 import struct
@@ -30,6 +34,8 @@ SOCKET_PATH = "/run/vixen-execd.sock"
 
 def _peer_authorized(conn: socket.socket) -> bool:
     """Allow root or members of sudo / vixen-ai groups."""
+    if grp is None or pwd is None:
+        return False
     try:
         creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         _pid, uid, gid = struct.unpack("3i", creds)

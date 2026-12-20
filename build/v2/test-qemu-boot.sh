@@ -152,6 +152,12 @@ echo "  ok    host-guard blocked apt-get autoremove --purge (exit=$RC)"
 
 /usr/local/sbin/vixen-snapshot list | grep -q "0000-factory-base"
 echo "  ok    factory snapshot present"
+
+if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
+  systemctl is-active --quiet vixen-execd.service
+  /usr/local/bin/vixen-ai-ctl status >/dev/null
+  echo "  ok    vixen-execd active & vixen-ai-ctl status succeeded"
+fi
 REMOTE
 
   ssh "${ssh_opts[@]}" vixen@127.0.0.1 'sudo systemctl poweroff' >/dev/null 2>&1 || true
