@@ -306,7 +306,7 @@ if [ -n "$DEBUG_PUBKEY" ]; then
   [ -f "$DEBUG_PUBKEY" ] || die "debug pubkey file not found: $DEBUG_PUBKEY"
   log "DEBUG BUILD: enabling key-only SSH for QEMU verification — never publish this image"
   in_target apt-get install -y -q --no-install-recommends openssh-server
-  in_target useradd -m -s /bin/bash vixen
+  in_target useradd -m -s /bin/bash -G sudo vixen
   echo 'vixen:vixen' | in_target chpasswd
   mkdir -p "$MNT/etc/ssh/sshd_config.d"
   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' \

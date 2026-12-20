@@ -22,10 +22,10 @@ DEFAULT_RESCUE_FILE = "/run/vixen-rescue-unlocked"
 
 # Load sibling vixen-host-guard directly when installed or inside repo checkout.
 def _load_host_guard():
-    candidates = [
-        Path("/usr/local/sbin/vixen-host-guard"),
-        Path(__file__).resolve().parents[4] / "vixen-core" / "usr" / "local" / "sbin" / "vixen-host-guard",
-    ]
+    resolved = Path(__file__).resolve()
+    candidates = [Path("/usr/local/sbin/vixen-host-guard")]
+    if len(resolved.parents) > 4:
+        candidates.append(resolved.parents[4] / "vixen-core" / "usr" / "local" / "sbin" / "vixen-host-guard")
     for p in candidates:
         if p.is_file():
             loader = importlib.machinery.SourceFileLoader("vixen_host_guard_rt", str(p))

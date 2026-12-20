@@ -154,7 +154,11 @@ echo "  ok    host-guard blocked apt-get autoremove --purge (exit=$RC)"
 echo "  ok    factory snapshot present"
 
 if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
-  systemctl is-active --quiet vixen-execd.service
+  if ! systemctl is-active --quiet vixen-execd.service; then
+    systemctl status vixen-execd.service --no-pager || true
+    journalctl -u vixen-execd.service -n 30 --no-pager || true
+    exit 3
+  fi
   [ -S /run/vixen-execd.sock ]
   su -s /bin/bash vixen -c "/usr/local/bin/vixen-ai-ctl status" | grep -q '"ok": true'
   echo "  ok    vixen-execd active, socket accessible to sudo user vixen"
