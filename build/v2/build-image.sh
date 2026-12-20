@@ -135,12 +135,9 @@ btrfs subvolume create "$MNT/@snapshots" >/dev/null
 btrfs subvolume create "$MNT/@var-log" >/dev/null
 umount "$MNT"
 
+# Mount only subvol=@ before mmdebstrap so $MNT stays empty as mmdebstrap requires.
 BTRFS_OPTS="compress=zstd:3,noatime,space_cache=v2"
 mount -o "subvol=@,$BTRFS_OPTS" "$ROOT" "$MNT"
-mkdir -p "$MNT/home" "$MNT/.snapshots" "$MNT/var/log" "$MNT/boot/efi"
-mount -o "subvol=@home,$BTRFS_OPTS" "$ROOT" "$MNT/home"
-mount -o "subvol=@snapshots,$BTRFS_OPTS" "$ROOT" "$MNT/.snapshots"
-mount -o "subvol=@var-log,$BTRFS_OPTS" "$ROOT" "$MNT/var/log"
 
 # ------------------------------- bootstrap -----------------------------------
 log "Bootstrapping Debian $SUITE (profile=$PROFILE)"
@@ -148,6 +145,25 @@ mmdebstrap --variant=minbase --components="main non-free-firmware" \
   --include="systemd-sysv,udev,dbus,kmod,initramfs-tools,btrfs-progs,cryptsetup,zstd,locales,ca-certificates,sudo,iproute2,network-manager,e2fsprogs,dosfstools,parted,gdisk,cloud-guest-utils,python3,systemd-zram-generator,ufw,unattended-upgrades,rfkill,nano,less,procps,util-linux-extra" \
   "$SUITE" "$MNT" "$MIRROR"
 
+# Migrate any bootstrap-created files into @home / @var-log, then mount all subvolumes.
+migrate_subvol() {
+  local sub="$1"
+  local rel="$2"
+  local subtmp
+  subtmp="$(mktemp -d /tmp/vixen-subvol.XXXXXX)"
+  mount -o "subvol=${sub},${BTRFS_OPTS}" "$ROOT" "$subtmp"
+  mkdir -p "${MNT}/${rel}"
+  cp -a "${MNT}/${rel}/." "${subtmp}/"
+  umount "$subtmp"
+  rmdir "$subtmp"
+  find "${MNT}/${rel}" -mindepth 1 -delete
+  mount -o "subvol=${sub},${BTRFS_OPTS}" "$ROOT" "${MNT}/${rel}"
+}
+
+migrate_subvol "@home" "home"
+migrate_subvol "@var-log" "var/log"
+mkdir -p "$MNT/.snapshots" "$MNT/boot/efi"
+mount -o "subvol=@snapshots,$BTRFS_OPTS" "$ROOT" "$MNT/.snapshots"
 mount "$ESP" "$MNT/boot/efi"
 for d in dev dev/pts proc sys run; do
   mount --bind "/$d" "$MNT/$d"
