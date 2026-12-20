@@ -16,6 +16,8 @@ out/
 __pycache__/
 *.pyc
 .venv/
+bin/
+obj/
 
 # Local private workspace notes and drafts
 00-PROJECT-BRIEF.md

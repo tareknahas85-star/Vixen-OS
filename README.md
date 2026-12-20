@@ -70,6 +70,11 @@ Switch autonomy mode anytime:
 - **`vixen-ai`** — `vixen-execd` audited daemon, Gemini/OAuth/offline bridge, `vixen-ai-ctl` CLI, and `vixen-hud` glass overlay.
 
 ### Build, Verify & Flash
+On Windows (easiest — **no terminal needed**):
+1. Download **`Vixen-Installer.exe`** from the [Releases page](https://github.com/tareknahas85-star/Vixen-OS/releases).
+2. Plug in a **16 GB+** USB drive, select it, and click **Start Install**. It health-checks the drive, downloads & verifies the image, streams `.img.xz` directly onto the USB stick with full read-back verification, and says **Done!**.
+
+From source (CLI):
 ```bash
 # Run local unit tests (Windows or Linux)
 python -m unittest discover -s tests -v

@@ -1,0 +1,223 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+using SharpCompress.Compressors.Xz;
+using Vixen;
+
+namespace VixenInstaller.Core;
+
+public sealed record StepProgress(int Percent, string Detail, double MBps = 0);
+public sealed record FlashResult(long BytesWritten, long BytesRead, string Sha256);
+
+/// <summary>
+/// Unbuffered raw writer supporting streaming .img.xz decompression directly
+/// onto \\.\PhysicalDriveN (or a plain temp file for unit tests), followed by
+/// full unbuffered read-back SHA-256 verification.
+/// </summary>
+public static class StreamFlasher
+{
+    const uint GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000;
+    const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, OPEN_EXISTING = 3;
+    const uint FILE_FLAG_NO_BUFFERING = 0x20000000, FILE_FLAG_WRITE_THROUGH = 0x80000000;
+    const uint MEM_COMMIT = 0x1000, MEM_RESERVE = 0x2000, MEM_RELEASE = 0x8000, PAGE_READWRITE = 4;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool WriteFile(SafeFileHandle h, IntPtr buf, uint n, out uint done, IntPtr ov);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ReadFile(SafeFileHandle h, IntPtr buf, uint n, out uint done, IntPtr ov);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFilePointerEx(SafeFileHandle h, long dist, out long pos, uint method);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool FlushFileBuffers(SafeFileHandle h);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr VirtualAlloc(IntPtr addr, UIntPtr size, uint type, uint protect);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool VirtualFree(IntPtr addr, UIntPtr size, uint type);
+
+    public static void RunMediaHealthCheck(
+        string devicePath,
+        long sizeBytes,
+        int regions,
+        int chunkBytes,
+        IProgress<StepProgress> progress,
+        CancellationToken ct)
+    {
+        if (chunkBytes <= 0 || chunkBytes % 4096 != 0)
+            throw new ArgumentException("chunkBytes must be a positive multiple of 4096");
+        if (regions < 2) regions = 2;
+        long maxOffset = sizeBytes - chunkBytes;
+        if (maxOffset < 0)
+            throw new ArgumentException("Target is smaller than one test chunk.");
+
+        ulong nonce = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8), 0);
+        long alignedMax = (maxOffset / 4096) * 4096;
+        long[] offsets = new long[regions];
+        for (int i = 0; i < regions; i++)
+        {
+            long raw = (regions == 1) ? 0 : (long)((double)alignedMax * i / (regions - 1));
+            offsets[i] = (raw / 4096) * 4096;
+        }
+
+        long planned = (long)regions * chunkBytes;
+        using var engine = new MediaEngine(devicePath, writable: true, chunkBytes: chunkBytes, nonce: nonce);
+        for (int i = 0; i < regions; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string err = engine.WriteChunk(i, offsets[i], chunkBytes);
+            if (err != null) throw new IOException($"Media write test failed at region {i + 1}/{regions}: {err}");
+            int pct = (int)((i + 1) * 50.0 / regions);
+            progress?.Report(new StepProgress(pct, $"Write test {i + 1}/{regions}"));
+        }
+        if (!engine.Flush())
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "FlushFileBuffers failed during media test.");
+        if (engine.BytesWritten != planned)
+            throw new IOException($"Media test byte count mismatch: wrote {engine.BytesWritten}, expected {planned}.");
+
+        for (int i = 0; i < regions; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string err = engine.VerifyChunk(i, offsets[i], chunkBytes);
+            if (err != null) throw new IOException($"Media verify FAILED at region {i + 1}/{regions}: {err}");
+            int pct = 50 + (int)((i + 1) * 50.0 / regions);
+            progress?.Report(new StepProgress(pct, $"Verify test {i + 1}/{regions}"));
+        }
+        if (engine.BytesRead != planned)
+            throw new IOException($"Media verify byte count mismatch: read {engine.BytesRead}, expected {planned}.");
+    }
+
+    public static FlashResult FlashAndVerifyStream(
+        string sourcePath,
+        string devicePath,
+        long targetCapacityBytes,
+        int chunkBytes,
+        IProgress<StepProgress> progress,
+        CancellationToken ct)
+    {
+        if (chunkBytes <= 0 || chunkBytes % 4096 != 0)
+            throw new ArgumentException("chunkBytes must be a positive multiple of 4096");
+
+        bool isXz = sourcePath.EndsWith(".xz", StringComparison.OrdinalIgnoreCase);
+        long sourceFileSize = new FileInfo(sourcePath).Length;
+
+        using var devHandle = CreateFileW(
+            devicePath,
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            IntPtr.Zero,
+            OPEN_EXISTING,
+            FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH,
+            IntPtr.Zero);
+        if (devHandle.IsInvalid)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Cannot open {devicePath}");
+
+        IntPtr nativeBuf = VirtualAlloc(IntPtr.Zero, (UIntPtr)(uint)chunkBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (nativeBuf == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualAlloc failed");
+
+        try
+        {
+            byte[] buf = new byte[chunkBytes];
+            long totalWritten = 0;
+            using var srcHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            using (var rawFile = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan))
+            using (Stream inStream = isXz ? new XZStream(rawFile) : rawFile)
+            {
+                if (!SetFilePointerEx(devHandle, 0, out long pos, 0) || pos != 0)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Seek to 0 failed.");
+
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int filled = 0;
+                    while (filled < chunkBytes)
+                    {
+                        int n = inStream.Read(buf, filled, chunkBytes - filled);
+                        if (n <= 0) break;
+                        filled += n;
+                    }
+                    if (filled == 0) break;
+
+                    // Pad tail to 4096-byte boundary for FILE_FLAG_NO_BUFFERING.
+                    int writeLen = filled;
+                    if (writeLen % 4096 != 0)
+                    {
+                        int padded = ((writeLen + 4095) / 4096) * 4096;
+                        Array.Clear(buf, writeLen, padded - writeLen);
+                        writeLen = padded;
+                    }
+
+                    if (totalWritten + writeLen > targetCapacityBytes)
+                        throw new IOException($"Image exceeds target USB capacity ({targetCapacityBytes} bytes).");
+
+                    Marshal.Copy(buf, 0, nativeBuf, writeLen);
+                    if (!WriteFile(devHandle, nativeBuf, (uint)writeLen, out uint done, IntPtr.Zero) || done != (uint)writeLen)
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), $"WriteFile failed at offset {totalWritten} (done={done}/{writeLen}).");
+
+                    srcHash.AppendData(buf, 0, writeLen);
+                    totalWritten += writeLen;
+
+                    double mbps = sw.Elapsed.TotalSeconds > 0.2 ? (totalWritten / (1024.0 * 1024.0)) / sw.Elapsed.TotalSeconds : 0;
+                    int pct = 0;
+                    if (sourceFileSize > 0)
+                    {
+                        double frac = Math.Min(1.0, (double)rawFile.Position / sourceFileSize);
+                        pct = (int)(frac * 65.0);
+                    }
+                    progress?.Report(new StepProgress(pct, $"Writing {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
+                }
+            }
+
+            if (totalWritten <= 0)
+                throw new IOException("No image bytes were written.");
+            if (!FlushFileBuffers(devHandle))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "FlushFileBuffers failed after write.");
+
+            string srcSha = Convert.ToHexString(srcHash.GetHashAndReset()).ToLowerInvariant();
+
+            // Cold unbuffered read-back verification over every written byte.
+            if (!SetFilePointerEx(devHandle, 0, out long rpos, 0) || rpos != 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Seek to 0 failed for verify pass.");
+
+            long totalRead = 0;
+            using var devHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var vsw = System.Diagnostics.Stopwatch.StartNew();
+
+            while (totalRead < totalWritten)
+            {
+                ct.ThrowIfCancellationRequested();
+                int toRead = (int)Math.Min(chunkBytes, totalWritten - totalRead);
+                if (!ReadFile(devHandle, nativeBuf, (uint)toRead, out uint done, IntPtr.Zero) || done != (uint)toRead)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"ReadFile verify failed at offset {totalRead} (done={done}/{toRead}).");
+
+                Marshal.Copy(nativeBuf, buf, 0, toRead);
+                devHash.AppendData(buf, 0, toRead);
+                totalRead += toRead;
+
+                double mbps = vsw.Elapsed.TotalSeconds > 0.2 ? (totalRead / (1024.0 * 1024.0)) / vsw.Elapsed.TotalSeconds : 0;
+                int pct = 65 + (int)(35.0 * totalRead / totalWritten);
+                progress?.Report(new StepProgress(pct, $"Verifying {totalRead / (1024.0 * 1024.0):F0} / {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
+            }
+
+            if (totalRead != totalWritten)
+                throw new IOException($"Read-back byte count mismatch: {totalRead} != {totalWritten}.");
+
+            string devSha = Convert.ToHexString(devHash.GetHashAndReset()).ToLowerInvariant();
+            if (!string.Equals(srcSha, devSha, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"USB verify FAILED! Image SHA-256={srcSha}, USB SHA-256={devSha}.");
+
+            return new FlashResult(totalWritten, totalRead, devSha);
+        }
+        finally
+        {
+            VirtualFree(nativeBuf, UIntPtr.Zero, MEM_RELEASE);
+        }
+    }
+}

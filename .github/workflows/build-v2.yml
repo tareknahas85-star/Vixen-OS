@@ -26,6 +26,16 @@ on:
         required: false
         default: false
         type: boolean
+      publish_prerelease:
+        description: "Create/update GitHub Pre-Release with Vixen-Installer.exe + .img.xz"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "GitHub release tag when publishing"
+        required: false
+        default: "v2.0.0-alpha1"
+        type: string
 
 permissions:
   contents: read
@@ -111,6 +121,36 @@ jobs:
         with:
           name: vixen-v2-debs
           path: out/debs/*
+          retention-days: 14
+
+  build-installer:
+    name: Build One-Click Windows Installer (.exe)
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Run installer unit tests
+        run: dotnet test tools/installer/VixenInstaller.Tests/VixenInstaller.Tests.csproj -c Release
+
+      - name: Publish single-file Vixen-Installer.exe
+        run: >
+          dotnet publish tools/installer/VixenInstaller.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -o out/installer
+
+      - name: Upload Vixen-Installer.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vixen-v2-windows-installer
+          path: out/installer/Vixen-Installer.exe
           retention-days: 14
 
   build-and-test:
@@ -250,3 +290,67 @@ jobs:
           fi
           git -C "$WORK" commit -m "updates(${CHANNEL}): publish Vixen OS ${DEB_VER}"
           git -C "$WORK" push origin gh-pages
+
+  publish-release:
+    name: Publish GitHub Pre-Release (Installer + Image)
+    needs: [validate, build-and-test, build-installer]
+    if: ${{ inputs.publish_prerelease == true || startsWith(github.ref, 'refs/tags/v2') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vixen-v2-release-image
+          path: dist
+
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vixen-v2-windows-installer
+          path: dist
+
+      - name: Update SHA256SUMS & publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name || 'v2.0.0-alpha1' }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -- *.img.xz Vixen-Installer.exe > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+          cat > /tmp/release-notes.md <<'NOTES'
+          ## تثبيت سريع بخطوة وحدة (Windows)
+          1. نزّل **`Vixen-Installer.exe`** من تحت وشغّلو.
+          2. وصّل فلاشة USB (16GB أو أكتر) واختارها — **كل شي عليها رح ينمسح**.
+          3. اكبس **«ابدأ التثبيت»**: الأداة بتفحص صحة الفلاشة، بتحمّل الصورة من GitHub وتتحقق من `SHA-256`، بتفكها وتكتبها وتتحقق منها بايت-ببايت، ولما تخلص بتكتبلك **دن!**.
+
+          *(تقدر كمان تستخدم التحديث المباشر بعد ما يقلّع النظام بدون إعادة حرق: `sudo vixen-update apply` أو من مركز التحكم.)*
+
+          ---
+
+          ## One-Click Install (Windows)
+          1. Download **`Vixen-Installer.exe`** below and run it.
+          2. Plug in a 16 GB+ USB drive and select it (**all data on it will be erased**).
+          3. Click **Start Install** — it health-checks the drive, downloads & verifies the image, streams `.img.xz` directly onto the stick with byte-for-byte read-back verification, and prints **Done!**.
+
+          ## What's Inside
+          - **Debian 13 (`trixie`) + Btrfs (`compress=zstd:3,noatime`)** with instant GRUB rollback snapshots
+          - **XFCE 4.20 + Picom** dark cyber-glass visual identity (`#0B192C` / `#00B4D8` / `#F15A24`)
+          - **Vixen AI (`Super + Space`)** powered by Gemini (`Full-Auto` / `Guarded` / `Read-Only`) + 4 silent guardrails
+          - **Direct GitHub updates** (`vixen-update` via GitHub Pages)
+          - **Verified in QEMU** under both **BIOS** and **UEFI** (`cache=none`)
+          NOTES
+
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.img.xz dist/Vixen-Installer.exe dist/SHA256SUMS --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file /tmp/release-notes.md --prerelease -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/*.img.xz dist/Vixen-Installer.exe dist/SHA256SUMS \
+              --target v2 \
+              --title "Vixen OS ${TAG} (Preview)" \
+              --notes-file /tmp/release-notes.md \
+              --prerelease \
+              -R "$GITHUB_REPOSITORY"
+          fi
