@@ -264,27 +264,27 @@ if [ "$PROFILE" = "full" ]; then
       sed -i 's/^ENABLED=.*/ENABLED=yes/' "$MNT/etc/ufw/ufw.conf"
     fi
     in_target systemctl enable ufw >/dev/null 2>&1 || true
+  fi
 
-    date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
-    log "Configuring first-boot autologin wizard (vixen-setup)"
-    if ! in_target id vixen-setup >/dev/null 2>&1; then
-      in_target useradd -r -m -d /var/lib/vixen-setup -s /bin/bash vixen-setup
-      in_target passwd -l vixen-setup >/dev/null 2>&1 || true
-    fi
-    in_target groupadd -f autologin
-    in_target usermod -aG autologin vixen-setup
-    mkdir -p "$MNT/etc/lightdm/lightdm.conf.d"
-    cat > "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf" <<'EOF'
+  date -u +%FT%TZ > "$MNT/etc/vixen-first-boot"
+  log "Configuring first-boot autologin wizard (vixen-setup)"
+  if ! in_target id vixen-setup >/dev/null 2>&1; then
+    in_target useradd -m -s /bin/bash -G video,audio,netdev vixen-setup
+    in_target passwd -d vixen-setup >/dev/null 2>&1 || true
+  fi
+  in_target groupadd -f autologin
+  in_target usermod -aG autologin vixen-setup
+  mkdir -p "$MNT/etc/lightdm/lightdm.conf.d"
+  cat > "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf" <<'EOF'
 [Seat:*]
 autologin-user=vixen-setup
 autologin-user-timeout=0
 autologin-session=vixen-setup
 EOF
-    cat > "$MNT/etc/sudoers.d/vixen-setup" <<'EOF'
+  cat > "$MNT/etc/sudoers.d/vixen-setup" <<'EOF'
 vixen-setup ALL=(root) NOPASSWD: /usr/local/sbin/vixen-setup-apply
 EOF
-    chmod 0440 "$MNT/etc/sudoers.d/vixen-setup"
-  fi
+  chmod 0440 "$MNT/etc/sudoers.d/vixen-setup"
 fi
 
 # --------------------------- kernel + GRUB -----------------------------------
@@ -317,10 +317,10 @@ if [ -n "$DEBUG_PUBKEY" ]; then
   mkdir -p "$MNT/etc/ssh/sshd_config.d"
   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' \
     > "$MNT/etc/ssh/sshd_config.d/10-vixen-debug.conf"
-  install -d -m 700 -o 1000 -g 1000 "$MNT/home/vixen/.ssh"
+  install -d -m 700 "$MNT/home/vixen/.ssh"
   cp "$DEBUG_PUBKEY" "$MNT/home/vixen/.ssh/authorized_keys"
-  chown 1000:1000 "$MNT/home/vixen/.ssh/authorized_keys"
   chmod 600 "$MNT/home/vixen/.ssh/authorized_keys"
+  in_target chown -R vixen:vixen /home/vixen/.ssh
   echo 'vixen ALL=(ALL) NOPASSWD:ALL' > "$MNT/etc/sudoers.d/vixen-debug"
   chmod 440 "$MNT/etc/sudoers.d/vixen-debug"
   rm -f "$MNT"/etc/ssh/ssh_host_*
@@ -387,10 +387,10 @@ if [ "$PROFILE" = "full" ]; then
   chk "Xorg server installed"                      '[ -x "$MNT/usr/bin/Xorg" ] || [ -x "$MNT/usr/lib/xorg/Xorg" ]'
   chk "lightdm default session is xfce"            'grep -qs "user-session=xfce" "$MNT/etc/lightdm/lightdm.conf.d/40-vixen-session.conf"'
   chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
+  chk "first-boot flag present"                  '[ -e "$MNT/etc/vixen-first-boot" ]'
+  chk "first-boot autologin configured"          'grep -qs "autologin-user=vixen-setup" "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf"'
+  chk "first-boot sudoers valid"                 'in_target visudo -cf /etc/sudoers.d/vixen-setup >/dev/null'
   if [ -z "$DEBUG_PUBKEY" ]; then
-    chk "first-boot flag present"                '[ -e "$MNT/etc/vixen-first-boot" ]'
-    chk "release: first-boot autologin configured" 'grep -qs "autologin-user=vixen-setup" "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf"'
-    chk "first-boot sudoers valid"               'in_target visudo -cf /etc/sudoers.d/vixen-setup >/dev/null'
     chk "release: ufw firewall enabled"            'grep -qs "^ENABLED=yes" "$MNT/etc/ufw/ufw.conf"'
     chk "release: no openssh-server"             '[ "$(in_target dpkg-query -W -f="\${Status}" openssh-server 2>/dev/null)" != "install ok installed" ]'
     chk "release: no debug user vixen"           '! in_target id vixen >/dev/null 2>&1'
