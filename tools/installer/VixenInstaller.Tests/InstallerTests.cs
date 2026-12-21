@@ -130,6 +130,28 @@ public class ReleaseClientTests
         Assert.Equal("v2.0.0-alpha1", rel.TagName);
         Assert.Equal("vixen-os-2.0.0-alpha1-full.img.xz", rel.ImageFileName);
     }
+
+    [Fact]
+    public async System.Threading.Tasks.Task VerifyExistingFileAsyncDetectsMatchAndMismatch()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"vixen-cache-{Guid.NewGuid():N}.bin");
+        try
+        {
+            Assert.False(await ReleaseClient.VerifyExistingFileAsync(tmp, new string('a', 64), CancellationToken.None));
+            byte[] data = RandomNumberGenerator.GetBytes(128 * 1024);
+            await File.WriteAllBytesAsync(tmp, data);
+            string good = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+            string bad = good[0] == 'a' ? "b" + good[1..] : "a" + good[1..];
+
+            Assert.True(await ReleaseClient.VerifyExistingFileAsync(tmp, good, CancellationToken.None));
+            Assert.False(await ReleaseClient.VerifyExistingFileAsync(tmp, bad, CancellationToken.None));
+            Assert.EndsWith("test.img.xz", ReleaseClient.GetCachePath("test.img.xz"));
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
 }
 
 public class StreamFlasherTests

@@ -804,7 +804,6 @@ public sealed class MainForm : Form
         _lblDone.Visible = false;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
-        string tempDownload = null;
         var lockedVolumes = new List<SafeFileHandle>();
 
         try
@@ -830,27 +829,46 @@ public sealed class MainForm : Form
                 AppendLog("Media health check PASSED.");
             }
 
-            // Step 2: Download from GitHub if no local file chosen
+            // Step 2: Download from GitHub (with persistent SHA-256 cache & 6 parallel streams)
             if (string.IsNullOrEmpty(sourcePath))
             {
                 SetActiveStep(1);
                 SetProgress(0, T("عم ندور على أحدث نسخة على GitHub...", "Checking latest release on GitHub..."));
-                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+                using var http = ReleaseClient.CreateFastHttpClient();
                 var rel = await ReleaseClient.FetchLatestReleaseAsync(http, ct);
                 AppendLog($"Found release {rel.TagName}: {rel.ImageFileName} ({rel.ImageSizeBytes / (1024.0 * 1024.0):F0} MiB)");
                 var sums = await ReleaseClient.FetchChecksumsAsync(http, rel.ChecksumsDownloadUrl, ct);
                 if (!sums.TryGetValue(rel.ImageFileName, out string expectedSha))
                     throw new InvalidDataException($"Checksum for {rel.ImageFileName} missing from SHA256SUMS.");
 
-                tempDownload = Path.Combine(Path.GetTempPath(), $"vixen-dl-{rel.ImageFileName}");
-                var dlProg = new Progress<DownloadProgress>(p =>
+                string cachePath = ReleaseClient.GetCachePath(rel.ImageFileName);
+                if (await ReleaseClient.VerifyExistingFileAsync(cachePath, expectedSha, ct))
                 {
-                    int pct = p.TotalBytes > 0 ? (int)(p.BytesDone * 100.0 / p.TotalBytes) : 0;
-                    SetProgress(pct, T($"عم نحمّل {rel.ImageFileName}...", $"Downloading {rel.ImageFileName}..."), p.MBps);
-                });
-                await ReleaseClient.DownloadWithVerifyAsync(http, rel.ImageDownloadUrl, tempDownload, expectedSha, dlProg, ct);
-                sourcePath = tempDownload;
-                AppendLog($"Download verified (SHA-256={expectedSha[..16]}...).");
+                    AppendLog(T("تم إيجاد نسخة محفوظة ومطابقة لـ SHA-256 — تخطّي التحميل!", "Verified cached image found — skipping download!"));
+                    SetProgress(100, T("نسخة محفوظة جاهزة!", "Cached image ready!"));
+                    sourcePath = cachePath;
+                }
+                else
+                {
+                    AppendLog("Downloading with 6 parallel streams...");
+                    var dlProg = new Progress<DownloadProgress>(p =>
+                    {
+                        int pct = p.TotalBytes > 0 ? (int)(p.BytesDone * 100.0 / p.TotalBytes) : 0;
+                        SetProgress(pct, T($"عم نحمّل {rel.ImageFileName}...", $"Downloading {rel.ImageFileName}..."), p.MBps);
+                    });
+                    await ReleaseClient.DownloadWithVerifyAsync(http, rel.ImageDownloadUrl, cachePath, expectedSha, dlProg, ct);
+                    sourcePath = cachePath;
+                    AppendLog($"Download verified & cached at {cachePath} (SHA-256={expectedSha[..16]}...).");
+                }
+            }
+
+            // Re-lock and freshly dismount all volumes right before raw write so Windows doesn't interfere.
+            foreach (var h in lockedVolumes) { try { h.Dispose(); } catch { } }
+            lockedVolumes.Clear();
+            foreach (var vp in DiskSafety.GetVolumePathsForDisk(drive.DiskNumber))
+            {
+                try { lockedVolumes.Add(MediaEngine.LockAndDismount(vp, force: true)); }
+                catch (Exception ex) { AppendLog($"Note: volume re-lock skipped for {vp}: {ex.Message}"); }
             }
 
             // Step 3: Stream decompress/write + cold verify
@@ -888,10 +906,6 @@ public sealed class MainForm : Form
         finally
         {
             foreach (var h in lockedVolumes) { try { h.Dispose(); } catch { } }
-            if (tempDownload != null && File.Exists(tempDownload))
-            {
-                try { File.Delete(tempDownload); } catch { }
-            }
             ToggleBusy(false);
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -24,6 +25,10 @@ public static class StreamFlasher
     const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, OPEN_EXISTING = 3;
     const uint FILE_FLAG_NO_BUFFERING = 0x20000000, FILE_FLAG_WRITE_THROUGH = 0x80000000;
     const uint MEM_COMMIT = 0x1000, MEM_RESERVE = 0x2000, MEM_RELEASE = 0x8000, PAGE_READWRITE = 4;
+    const uint IOCTL_DISK_DELETE_DRIVE_LAYOUT = 0x0007C100;
+    const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
+    const uint FSCTL_ALLOW_EXTENDED_DASD_IO = 0x00090083;
+    const long ProgressThrottleMs = 100;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
@@ -39,6 +44,8 @@ public static class StreamFlasher
     static extern IntPtr VirtualAlloc(IntPtr addr, UIntPtr size, uint type, uint protect);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool VirtualFree(IntPtr addr, UIntPtr size, uint type);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr inBuf, uint inSize, IntPtr outBuf, uint outSize, out uint ret, IntPtr ov);
 
     public static void RunMediaHealthCheck(
         string devicePath,
@@ -116,6 +123,14 @@ public static class StreamFlasher
         if (devHandle.IsInvalid)
             throw new Win32Exception(Marshal.GetLastWin32Error(), $"Cannot open {devicePath}");
 
+        bool isPhysicalDrive = devicePath.StartsWith(@"\\.\PhysicalDrive", StringComparison.OrdinalIgnoreCase);
+        if (isPhysicalDrive)
+        {
+            // Clear existing partition layout so Windows does not auto-mount stale volumes mid-flash.
+            DeviceIoControl(devHandle, FSCTL_ALLOW_EXTENDED_DASD_IO, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            DeviceIoControl(devHandle, IOCTL_DISK_DELETE_DRIVE_LAYOUT, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+        }
+
         IntPtr nativeBuf = VirtualAlloc(IntPtr.Zero, (UIntPtr)(uint)chunkBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         if (nativeBuf == IntPtr.Zero)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualAlloc failed");
@@ -123,7 +138,9 @@ public static class StreamFlasher
         try
         {
             byte[] buf = new byte[chunkBytes];
+            var chunkHashes = new List<byte[]>();
             long totalWritten = 0;
+            long lastReportMs = 0;
             using var srcHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -162,16 +179,22 @@ public static class StreamFlasher
                         throw new Win32Exception(Marshal.GetLastWin32Error(), $"WriteFile failed at offset {totalWritten} (done={done}/{writeLen}).");
 
                     srcHash.AppendData(buf, 0, writeLen);
+                    chunkHashes.Add(SHA256.HashData(buf.AsSpan(0, writeLen)));
                     totalWritten += writeLen;
 
-                    double mbps = sw.Elapsed.TotalSeconds > 0.2 ? (totalWritten / (1024.0 * 1024.0)) / sw.Elapsed.TotalSeconds : 0;
-                    int pct = 0;
-                    if (sourceFileSize > 0)
+                    long now = Environment.TickCount64;
+                    if (now - lastReportMs >= ProgressThrottleMs)
                     {
-                        double frac = Math.Min(1.0, (double)rawFile.Position / sourceFileSize);
-                        pct = (int)(frac * 65.0);
+                        lastReportMs = now;
+                        double mbps = sw.Elapsed.TotalSeconds > 0.2 ? (totalWritten / (1024.0 * 1024.0)) / sw.Elapsed.TotalSeconds : 0;
+                        int pct = 0;
+                        if (sourceFileSize > 0)
+                        {
+                            double frac = Math.Min(1.0, (double)rawFile.Position / sourceFileSize);
+                            pct = (int)(frac * 65.0);
+                        }
+                        progress?.Report(new StepProgress(pct, $"Writing {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
                     }
-                    progress?.Report(new StepProgress(pct, $"Writing {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
                 }
             }
 
@@ -187,6 +210,11 @@ public static class StreamFlasher
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Seek to 0 failed for verify pass.");
 
             long totalRead = 0;
+            long lastVerifyReportMs = 0;
+            int chunkIdx = 0;
+            int firstBadChunk = -1;
+            long firstBadOffsetBytes = 0;
+            int badChunkCount = 0;
             using var devHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var vsw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -199,11 +227,31 @@ public static class StreamFlasher
 
                 Marshal.Copy(nativeBuf, buf, 0, toRead);
                 devHash.AppendData(buf, 0, toRead);
+
+                if (chunkIdx < chunkHashes.Count)
+                {
+                    byte[] gotChunk = SHA256.HashData(buf.AsSpan(0, toRead));
+                    if (!gotChunk.AsSpan().SequenceEqual(chunkHashes[chunkIdx]))
+                    {
+                        if (firstBadChunk < 0)
+                        {
+                            firstBadChunk = chunkIdx;
+                            firstBadOffsetBytes = totalRead;
+                        }
+                        badChunkCount++;
+                    }
+                }
+                chunkIdx++;
                 totalRead += toRead;
 
-                double mbps = vsw.Elapsed.TotalSeconds > 0.2 ? (totalRead / (1024.0 * 1024.0)) / vsw.Elapsed.TotalSeconds : 0;
-                int pct = 65 + (int)(35.0 * totalRead / totalWritten);
-                progress?.Report(new StepProgress(pct, $"Verifying {totalRead / (1024.0 * 1024.0):F0} / {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
+                long now = Environment.TickCount64;
+                if (now - lastVerifyReportMs >= ProgressThrottleMs || totalRead >= totalWritten)
+                {
+                    lastVerifyReportMs = now;
+                    double mbps = vsw.Elapsed.TotalSeconds > 0.2 ? (totalRead / (1024.0 * 1024.0)) / vsw.Elapsed.TotalSeconds : 0;
+                    int pct = 65 + (int)(35.0 * totalRead / totalWritten);
+                    progress?.Report(new StepProgress(pct, $"Verifying {totalRead / (1024.0 * 1024.0):F0} / {totalWritten / (1024.0 * 1024.0):F0} MiB", mbps));
+                }
             }
 
             if (totalRead != totalWritten)
@@ -211,7 +259,15 @@ public static class StreamFlasher
 
             string devSha = Convert.ToHexString(devHash.GetHashAndReset()).ToLowerInvariant();
             if (!string.Equals(srcSha, devSha, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"USB verify FAILED! Image SHA-256={srcSha}, USB SHA-256={devSha}.");
+            {
+                string detail = firstBadChunk >= 0
+                    ? $" at offset {firstBadOffsetBytes / (1024 * 1024)} MiB ({badChunkCount}/{chunkHashes.Count} chunks mismatched)"
+                    : "";
+                throw new InvalidDataException($"USB verify FAILED{detail}! Image SHA-256={srcSha}, USB SHA-256={devSha}.");
+            }
+
+            if (isPhysicalDrive)
+                DeviceIoControl(devHandle, IOCTL_DISK_UPDATE_PROPERTIES, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
 
             return new FlashResult(totalWritten, totalRead, devSha);
         }
