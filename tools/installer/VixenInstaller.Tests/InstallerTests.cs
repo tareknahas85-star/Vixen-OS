@@ -152,6 +152,33 @@ public class ReleaseClientTests
             if (File.Exists(tmp)) File.Delete(tmp);
         }
     }
+
+    [Fact]
+    public void ResumeStateRoundTripsAndRejectsMismatch()
+    {
+        string part = Path.Combine(Path.GetTempPath(), $"vixen-part-{Guid.NewGuid():N}.part");
+        string statePath = ReleaseClient.GetResumeStatePath(part);
+        try
+        {
+            using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write))
+                fs.SetLength(64);
+            string sha = new('c', 64);
+            var st = new ResumeState { Sha256 = sha, TotalBytes = 64, ChunkSize = 16, CompletedChunks = new() { 0, 2 } };
+            ReleaseClient.SaveResumeStateAtomic(statePath, st);
+
+            var loaded = ReleaseClient.LoadResumeState(statePath, part, sha, 64, 16);
+            Assert.NotNull(loaded);
+            Assert.Equal(new[] { 0, 2 }, loaded.CompletedChunks);
+
+            Assert.Null(ReleaseClient.LoadResumeState(statePath, part, new string('d', 64), 64, 16));
+            Assert.Null(ReleaseClient.LoadResumeState(statePath, part, sha, 128, 16));
+        }
+        finally
+        {
+            if (File.Exists(part)) File.Delete(part);
+            if (File.Exists(statePath)) File.Delete(statePath);
+        }
+    }
 }
 
 public class StreamFlasherTests

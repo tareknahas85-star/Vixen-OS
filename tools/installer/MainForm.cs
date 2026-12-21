@@ -850,7 +850,7 @@ public sealed class MainForm : Form
                 }
                 else
                 {
-                    AppendLog("Downloading with 6 parallel streams...");
+                    AppendLog("Downloading with 4 parallel resumable streams (16 MiB chunks)...");
                     var dlProg = new Progress<DownloadProgress>(p =>
                     {
                         int pct = p.TotalBytes > 0 ? (int)(p.BytesDone * 100.0 / p.TotalBytes) : 0;
