@@ -825,7 +825,7 @@ public sealed class MainForm : Form
                 SetProgress(0, T("عم نفحص صحة الفلاشة...", "Testing USB drive health..."));
                 AppendLog($"Running 16-region unbuffered media health check on {drive.DevicePath}...");
                 var mediaProg = new Progress<StepProgress>(p => SetProgress(p.Percent, T("فحص الفلاشة: ", "Health check: ") + p.Detail, p.MBps));
-                await Task.Run(() => StreamFlasher.RunMediaHealthCheck(drive.DevicePath, drive.SizeBytes, 16, 4 * 1024 * 1024, mediaProg, ct), ct);
+                await Task.Run(() => StreamFlasher.RunMediaHealthCheck(drive.DevicePath, drive.SizeBytes, 16, 1 * 1024 * 1024, mediaProg, ct), ct);
                 AppendLog("Media health check PASSED.");
             }
 
@@ -876,7 +876,7 @@ public sealed class MainForm : Form
             SetProgress(0, T("عم نكتب الصورة عالفلاشة ونتحقق منها...", "Writing and verifying image..."));
             AppendLog($"Streaming {Path.GetFileName(sourcePath)} -> {drive.DevicePath} (no-buffering, write-through)...");
             var flashProg = new Progress<StepProgress>(p => SetProgress(p.Percent, p.Detail, p.MBps));
-            var result = await Task.Run(() => StreamFlasher.FlashAndVerifyStream(sourcePath, drive.DevicePath, drive.SizeBytes, 4 * 1024 * 1024, flashProg, ct), ct);
+            var result = await Task.Run(() => StreamFlasher.FlashAndVerifyStream(sourcePath, drive.DevicePath, drive.SizeBytes, 1 * 1024 * 1024, flashProg, ct), ct);
             AppendLog($"VERIFIED! Wrote & read back {result.BytesWritten:N0} bytes (SHA-256={result.Sha256[..16]}...).");
 
             // Step 4: Done!

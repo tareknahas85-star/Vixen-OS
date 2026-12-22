@@ -137,7 +137,23 @@ public static class StreamFlasher
 
         try
         {
+            if (isPhysicalDrive)
+            {
+                // Wipe MBR + primary GPT header + partition array so Windows sees a blank disk
+                // and does not auto-mount any stale/new volume while we write.
+                int zeroLen = Math.Min(65536, chunkBytes);
+                byte[] zeroBuf = new byte[zeroLen];
+                Marshal.Copy(zeroBuf, 0, nativeBuf, zeroLen);
+                if (SetFilePointerEx(devHandle, 0, out long zpos, 0) && zpos == 0)
+                {
+                    WriteFile(devHandle, nativeBuf, (uint)zeroLen, out _, IntPtr.Zero);
+                    FlushFileBuffers(devHandle);
+                }
+                DeviceIoControl(devHandle, IOCTL_DISK_UPDATE_PROPERTIES, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            }
+
             byte[] buf = new byte[chunkBytes];
+            byte[] deferredChunk0 = null;
             var chunkHashes = new List<byte[]>();
             long totalWritten = 0;
             long lastReportMs = 0;
@@ -174,12 +190,31 @@ public static class StreamFlasher
                     if (totalWritten + writeLen > targetCapacityBytes)
                         throw new IOException($"Image exceeds target USB capacity ({targetCapacityBytes} bytes).");
 
-                    Marshal.Copy(buf, 0, nativeBuf, writeLen);
-                    if (!WriteFile(devHandle, nativeBuf, (uint)writeLen, out uint done, IntPtr.Zero) || done != (uint)writeLen)
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), $"WriteFile failed at offset {totalWritten} (done={done}/{writeLen}).");
-
                     srcHash.AppendData(buf, 0, writeLen);
                     chunkHashes.Add(SHA256.HashData(buf.AsSpan(0, writeLen)));
+
+                    if (totalWritten == 0)
+                    {
+                        // Defer writing Chunk 0 (MBR/GPT header) until the very end so Windows
+                        // never auto-mounts the newly written ESP/partitions mid-flash.
+                        deferredChunk0 = new byte[writeLen];
+                        Buffer.BlockCopy(buf, 0, deferredChunk0, 0, writeLen);
+                        if (!SetFilePointerEx(devHandle, writeLen, out long skipPos, 0) || skipPos != writeLen)
+                        {
+                            int err = Marshal.GetLastWin32Error();
+                            throw new Win32Exception(err, $"Seek past deferred chunk 0 failed: win32={err} ({new Win32Exception(err).Message}).");
+                        }
+                    }
+                    else
+                    {
+                        Marshal.Copy(buf, 0, nativeBuf, writeLen);
+                        if (!WriteFile(devHandle, nativeBuf, (uint)writeLen, out uint done, IntPtr.Zero) || done != (uint)writeLen)
+                        {
+                            int err = Marshal.GetLastWin32Error();
+                            throw new Win32Exception(err, $"WriteFile failed at offset {totalWritten} (done={done}/{writeLen}): win32={err} ({new Win32Exception(err).Message}).");
+                        }
+                    }
+
                     totalWritten += writeLen;
 
                     long now = Environment.TickCount64;
@@ -200,6 +235,22 @@ public static class StreamFlasher
 
             if (totalWritten <= 0)
                 throw new IOException("No image bytes were written.");
+
+            if (deferredChunk0 != null)
+            {
+                if (!SetFilePointerEx(devHandle, 0, out long c0pos, 0) || c0pos != 0)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(err, $"Seek to 0 for deferred chunk 0 failed: win32={err} ({new Win32Exception(err).Message}).");
+                }
+                Marshal.Copy(deferredChunk0, 0, nativeBuf, deferredChunk0.Length);
+                if (!WriteFile(devHandle, nativeBuf, (uint)deferredChunk0.Length, out uint c0done, IntPtr.Zero) || c0done != (uint)deferredChunk0.Length)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(err, $"WriteFile failed for deferred chunk 0 (done={c0done}/{deferredChunk0.Length}): win32={err} ({new Win32Exception(err).Message}).");
+                }
+            }
+
             if (!FlushFileBuffers(devHandle))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "FlushFileBuffers failed after write.");
 

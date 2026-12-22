@@ -226,4 +226,30 @@ public class StreamFlasherTests
             if (File.Exists(dst)) File.Delete(dst);
         }
     }
+
+    [Fact]
+    public void FlashAndVerifySingleChunkImageMatchesSha256()
+    {
+        string src = Path.Combine(Path.GetTempPath(), $"vixen-src1-{Guid.NewGuid():N}.img");
+        string dst = Path.Combine(Path.GetTempPath(), $"vixen-dst1-{Guid.NewGuid():N}.bin");
+        try
+        {
+            byte[] payload = RandomNumberGenerator.GetBytes(128 * 1024);
+            File.WriteAllBytes(src, payload);
+            string expectedSha = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+
+            using (var fs = new FileStream(dst, FileMode.Create, FileAccess.Write))
+                fs.SetLength(512 * 1024);
+
+            var res = StreamFlasher.FlashAndVerifyStream(src, dst, 512 * 1024, 256 * 1024, progress: null, CancellationToken.None);
+            Assert.Equal(payload.Length, res.BytesWritten);
+            Assert.Equal(payload.Length, res.BytesRead);
+            Assert.Equal(expectedSha, res.Sha256);
+        }
+        finally
+        {
+            if (File.Exists(src)) File.Delete(src);
+            if (File.Exists(dst)) File.Delete(dst);
+        }
+    }
 }
