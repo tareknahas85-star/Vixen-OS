@@ -39,6 +39,8 @@ public static class ReleaseClient
     private const int MaxChunkRetries = 12;
     private const int MaxSingleStreamRetries = 5;
     private const long ProgressThrottleMs = 100;
+    private static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(25);
     private static readonly Regex Sha256Regex = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
 
     public static string GetCachePath(string fileName)
@@ -224,7 +226,9 @@ public static class ReleaseClient
         using var probeReq = new HttpRequestMessage(HttpMethod.Get, url);
         probeReq.Headers.UserAgent.ParseAdd("Vixen-OS-Installer/2.0");
         probeReq.Headers.Range = new RangeHeaderValue(0, 0);
-        using var probeResp = await client.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        hdrCts.CancelAfter(HeaderTimeout);
+        using var probeResp = await client.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
         if (!probeResp.IsSuccessStatusCode)
             return (url, false, 0);
 
@@ -418,7 +422,9 @@ public static class ReleaseClient
                                 using var req = new HttpRequestMessage(HttpMethod.Get, activeUrl);
                                 req.Headers.UserAgent.ParseAdd("Vixen-OS-Installer/2.0");
                                 req.Headers.Range = new RangeHeaderValue(writePos, end);
-                                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                                using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                hdrCts.CancelAfter(HeaderTimeout);
+                                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
 
                                 if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Gone)
                                 {
@@ -434,7 +440,9 @@ public static class ReleaseClient
                                 while (remaining > 0)
                                 {
                                     int toRead = (int)Math.Min(buf.Length, remaining);
-                                    int n = await net.ReadAsync(buf.AsMemory(0, toRead), ct);
+                                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                    readCts.CancelAfter(ReadIdleTimeout);
+                                    int n = await net.ReadAsync(buf.AsMemory(0, toRead), readCts.Token);
                                     if (n <= 0)
                                         throw new IOException($"Connection closed early in chunk {chunkIdx + 1}/{totalChunks} at offset {writePos}.");
 
@@ -446,7 +454,7 @@ public static class ReleaseClient
                                     ReportProgress();
                                 }
                             }
-                            catch (Exception ex) when (ex is IOException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+                            catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
                             {
                                 attempt++;
                                 if (attempt >= MaxChunkRetries)
@@ -494,7 +502,9 @@ public static class ReleaseClient
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 req.Headers.UserAgent.ParseAdd("Vixen-OS-Installer/2.0");
-                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                hdrCts.CancelAfter(HeaderTimeout);
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
                 resp.EnsureSuccessStatusCode();
 
                 long total = resp.Content.Headers.ContentLength ?? knownTotal;
@@ -507,9 +517,13 @@ public static class ReleaseClient
                 await using (var file = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
                 {
                     var buf = new byte[1024 * 1024];
-                    int n;
-                    while ((n = await net.ReadAsync(buf.AsMemory(0, buf.Length), ct)) > 0)
+                    while (true)
                     {
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        readCts.CancelAfter(ReadIdleTimeout);
+                        int n = await net.ReadAsync(buf.AsMemory(0, buf.Length), readCts.Token);
+                        if (n <= 0) break;
+
                         await file.WriteAsync(buf.AsMemory(0, n), ct);
                         hasher.AppendData(buf, 0, n);
                         done += n;
@@ -529,7 +543,7 @@ public static class ReleaseClient
                     throw new InvalidDataException($"SHA-256 mismatch! Expected {expectedSha256}, got {actual}.");
                 return done;
             }
-            catch (Exception ex) when (ex is IOException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
             {
                 lastErr = ex;
                 if (attempt < MaxSingleStreamRetries)
