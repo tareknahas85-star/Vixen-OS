@@ -1,32 +1,32 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612231801.050ac7a",
+  "version": "2.0.0~git202612231804.050ac7a",
   "commit": "050ac7a",
-  "published_at": "2026-12-23T18:01:50Z",
+  "published_at": "2026-12-23T18:04:49Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612231801.050ac7a",
-      "filename": "vixen-ai_2.0.0~git202612231801.050ac7a_all.deb",
-      "sha256": "6c25273634384b28d49280af616fe50a21ac6d602b437f61dc198a2640a8dcb2",
-      "size": 63078
+      "version": "2.0.0~git202612231804.050ac7a",
+      "filename": "vixen-ai_2.0.0~git202612231804.050ac7a_all.deb",
+      "sha256": "ff451e2bf73d84c5eaf9497597bf3bad469d013c3280d89d2f16c67117119ef7",
+      "size": 63084
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612231801.050ac7a",
-      "filename": "vixen-apps_2.0.0~git202612231801.050ac7a_all.deb",
-      "sha256": "232ec3fb09b6db4e7c3ed41c03a8041a5387bfdbeec2c72f858f912d143dd66e",
-      "size": 35876
+      "version": "2.0.0~git202612231804.050ac7a",
+      "filename": "vixen-apps_2.0.0~git202612231804.050ac7a_all.deb",
+      "sha256": "40ec13ea3ef353000f16c0a3ce6833a826cd7f7e5f1b532c52193db22681f4fd",
+      "size": 35882
     },
     "vixen-core": {
-      "version": "2.0.0~git202612231801.050ac7a",
-      "filename": "vixen-core_2.0.0~git202612231801.050ac7a_all.deb",
-      "sha256": "f5f1cea1aba08100d2e6652ce150b05a745dc162b18bae4181d2b0ecbef35bb2",
+      "version": "2.0.0~git202612231804.050ac7a",
+      "filename": "vixen-core_2.0.0~git202612231804.050ac7a_all.deb",
+      "sha256": "871abc3bdbec7c8b80ae3bc34a16da33935c813bd9bc646297c04b7226156fbe",
       "size": 36286
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612231801.050ac7a",
-      "filename": "vixen-theme_2.0.0~git202612231801.050ac7a_all.deb",
-      "sha256": "9b6654cf7e38e0649bcfa38e66c1e349261add9ac85239cfe7df9305ca459776",
-      "size": 426228
+      "version": "2.0.0~git202612231804.050ac7a",
+      "filename": "vixen-theme_2.0.0~git202612231804.050ac7a_all.deb",
+      "sha256": "9a6517e7fc8a2cacc3cd6c213f4fe9c9484e649bc28c9243472e90a7bf30916b",
+      "size": 426208
     }
   }
 }
