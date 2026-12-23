@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[ar]=الإعدادات
+Icon=preferences-system
+Exec=xfce4-settings-manager
+Categories=Settings;

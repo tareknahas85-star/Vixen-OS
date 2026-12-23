@@ -37,6 +37,7 @@ def load_script(name: str, rel_path: str):
 
 
 execd = load_script("vixen_execd", "packages/vixen-ai/usr/local/sbin/vixen-execd")
+companion = load_script("vixen_companion", "packages/vixen-ai/usr/local/bin/vixen-companion")
 
 
 class TestI18nAndKits(unittest.TestCase):
@@ -186,6 +187,7 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control",
             REPO_ROOT / "packages/vixen-ai/usr/local/sbin/vixen-execd",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-ai-ctl",
+            REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-hud",
         ]
         py_files.extend((REPO_ROOT / "packages").rglob("*.py"))
@@ -201,6 +203,46 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
                 if b"\r" in p.read_bytes():
                     bad.append(str(p.relative_to(REPO_ROOT)))
         self.assertEqual(bad, [], f"CRLF found in: {bad}")
+
+
+class TestV21ThemeAndCompanion(unittest.TestCase):
+    def test_vixen_theme_and_fox_assets_present(self):
+        assets = [
+            REPO_ROOT / "packages/vixen-theme/usr/share/vixen/assets/vixen-fox-companion.png",
+            REPO_ROOT / "packages/vixen-theme/usr/share/vixen/assets/vixen-avatar.png",
+            REPO_ROOT / "packages/vixen-theme/usr/share/vixen/assets/vixen-logo.png",
+            REPO_ROOT / "packages/vixen-theme/usr/share/icons/hicolor/128x128/apps/vixen-os.png",
+            REPO_ROOT / "packages/vixen-theme/usr/share/icons/hicolor/128x128/apps/vixen-ai.png",
+        ]
+        for a in assets:
+            self.assertTrue(a.is_file(), f"Missing asset: {a}")
+            data = a.read_bytes()
+            self.assertGreater(len(data), 1024, f"Asset too small: {a}")
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", f"Not valid PNG: {a}")
+
+        gtk_css = REPO_ROOT / "packages/vixen-theme/usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css"
+        xfwm_rc = REPO_ROOT / "packages/vixen-theme/usr/share/themes/Vixen-CyberGlass/xfwm4/themerc"
+        self.assertTrue(gtk_css.is_file())
+        self.assertTrue(xfwm_rc.is_file())
+        self.assertIn("#0B192C", gtk_css.read_text(encoding="utf-8"))
+        self.assertIn("#F15A24", gtk_css.read_text(encoding="utf-8"))
+
+    def test_companion_state_resolution_and_expiry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sp = Path(tmp) / "state.json"
+            dg = Path(tmp) / "dg.json"
+            now = 1_700_000_000.0
+            self.assertEqual(companion.resolve_companion_status(sp, dg, now=now), ("idle", ""))
+
+            sp.write_text(json.dumps({"state": "thinking", "message": "testing", "ts": now - 5}), encoding="utf-8")
+            self.assertEqual(companion.resolve_companion_status(sp, dg, now=now), ("thinking", "testing"))
+
+            # Stale thinking state auto-expires to idle
+            self.assertEqual(companion.resolve_companion_status(sp, dg, now=now + 60), ("idle", ""))
+
+            # Drive-guard warning escalates to alert when companion is idle
+            dg.write_text(json.dumps({"status": "warning"}), encoding="utf-8")
+            self.assertEqual(companion.resolve_companion_status(sp, dg, now=now + 60)[0], "alert")
 
 
 if __name__ == "__main__":

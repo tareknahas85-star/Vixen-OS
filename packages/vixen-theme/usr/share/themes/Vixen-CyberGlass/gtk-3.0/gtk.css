@@ -1,0 +1,321 @@
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+/* Vixen OS v2.1 — Cyber-Glass GTK3 Theme
+ * Strict visual identity:
+ *   Base Background : #0B192C
+ *   Glass Surface   : #10233E
+ *   Border / Stroke : #1E355A
+ *   Primary Accent  : #F15A24
+ *   Highlight Gold  : #F4A261
+ *   Cyber Cyan      : #00B4D8
+ *   Primary Text    : #FFFFFF
+ *   Secondary Text  : #D8E6F5
+ */
+
+@define-color theme_fg_color #FFFFFF;
+@define-color theme_text_color #FFFFFF;
+@define-color theme_bg_color #0B192C;
+@define-color theme_base_color #10233E;
+@define-color theme_selected_bg_color #F15A24;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color insensitive_bg_color #0E1F36;
+@define-color insensitive_fg_color #7A93B0;
+@define-color insensitive_base_color #0D1D33;
+@define-color borders #1E355A;
+@define-color unfocused_borders #162B4A;
+@define-color unfocused_fg_color #C2D4E8;
+@define-color unfocused_text_color #C2D4E8;
+@define-color unfocused_bg_color #0B192C;
+@define-color unfocused_base_color #10233E;
+@define-color unfocused_selected_bg_color #1E355A;
+@define-color unfocused_selected_fg_color #FFFFFF;
+@define-color warning_color #F4A261;
+@define-color error_color #E63946;
+@define-color success_color #2EC4B6;
+@define-color wm_title #FFFFFF;
+@define-color wm_unfocused_title #8FA6C4;
+@define-color wm_bg #0B192C;
+@define-color wm_bg_unfocused #0B192C;
+@define-color wm_border #1E355A;
+@define-color wm_border_unfocused #142640;
+
+/* Core windows & surfaces */
+window,
+.background {
+  background-color: #0B192C;
+  color: #FFFFFF;
+}
+
+headerbar,
+.titlebar {
+  background-color: #0B192C;
+  background-image: none;
+  color: #FFFFFF;
+  border-bottom: 1px solid #1E355A;
+  box-shadow: none;
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+  background-color: #091525;
+  color: #A9BCD0;
+}
+
+/* Menus & popovers */
+menu,
+.menu,
+popover,
+popover.background {
+  background-color: #10233E;
+  color: #FFFFFF;
+  border: 1px solid #1E355A;
+  border-radius: 10px;
+}
+
+menuitem {
+  color: #FFFFFF;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+menuitem:hover,
+menuitem:selected {
+  background-color: #F15A24;
+  color: #FFFFFF;
+}
+
+/* Inputs */
+entry {
+  background-color: #0B192C;
+  background-image: none;
+  color: #FFFFFF;
+  border: 1px solid #24426E;
+  border-radius: 8px;
+  caret-color: #00B4D8;
+}
+
+entry:focus {
+  border-color: #00B4D8;
+  box-shadow: 0 0 0 1px rgba(0, 180, 216, 0.45);
+}
+
+/* Scoped buttons (never override global compact padding!) */
+button.suggested-action {
+  background-color: #F15A24;
+  background-image: none;
+  border-color: #F15A24;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+button.suggested-action:hover {
+  background-color: #FF6F3C;
+  border-color: #F4A261;
+}
+
+button.destructive-action {
+  background-color: #E63946;
+  background-image: none;
+  border-color: #E63946;
+  color: #FFFFFF;
+}
+
+/* Switches, checks, progressbars */
+switch {
+  background-color: #10233E;
+  border: 1px solid #1E355A;
+}
+
+switch:checked {
+  background-color: #F15A24;
+  border-color: #F15A24;
+}
+
+check:checked,
+radio:checked {
+  background-color: #00B4D8;
+  background-image: none;
+  border-color: #00B4D8;
+  color: #0B192C;
+}
+
+progressbar trough {
+  background-color: #0B192C;
+  border: 1px solid #1E355A;
+  border-radius: 999px;
+}
+
+progressbar progress {
+  background-image: linear-gradient(90deg, #00B4D8, #F4A261, #F15A24);
+  border-radius: 999px;
+}
+
+/* Views & lists */
+treeview.view,
+.view,
+iconview {
+  background-color: #0D1D33;
+  color: #FFFFFF;
+}
+
+treeview.view:selected,
+.view:selected,
+iconview:selected,
+row:selected {
+  background-color: rgba(241, 90, 36, 0.85);
+  color: #FFFFFF;
+}
+
+/* Tooltips */
+tooltip,
+tooltip.background {
+  background-color: #10233E;
+  color: #FFFFFF;
+  border: 1px solid #00B4D8;
+  border-radius: 8px;
+}
+
+/* Scrollbars */
+scrollbar slider {
+  background-color: #264673;
+  border-radius: 999px;
+}
+
+scrollbar slider:hover {
+  background-color: #00B4D8;
+}
+
+/* XFCE Panels — Concept A: slim frosted top bar + floating bottom dock */
+.xfce4-panel {
+  background-color: rgba(11, 25, 44, 0.90);
+  color: #FFFFFF;
+  border-bottom: 1px solid #1E355A;
+  font-weight: 500;
+}
+
+.xfce4-panel button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 8px;
+  color: #FFFFFF;
+  box-shadow: none;
+  padding: 2px 6px;
+}
+
+.xfce4-panel button:hover {
+  background-color: rgba(0, 180, 216, 0.18);
+  color: #FFFFFF;
+}
+
+.xfce4-panel button:checked,
+.xfce4-panel button:active {
+  background-color: rgba(241, 90, 36, 0.85);
+  color: #FFFFFF;
+}
+
+#pager-2 button {
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin: 3px 2px;
+}
+
+#pager-2 button:checked {
+  background-color: #00B4D8;
+  color: #0B192C;
+  font-weight: 700;
+}
+
+/* Floating bottom dock styling */
+#XfcePanelWindowWrapper .xfce4-panel.horizontal,
+window#XfcePanelWindow.background.xfce4-panel.bottom {
+  background-color: rgba(16, 35, 62, 0.88);
+  border: 1px solid rgba(0, 180, 216, 0.35);
+  border-radius: 16px;
+}
+
+/* Whisker Menu */
+#whiskermenu-window {
+  background-color: #0B192C;
+  color: #FFFFFF;
+  border: 1px solid #264673;
+  border-radius: 14px;
+}
+
+#whiskermenu-window button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 8px;
+  color: #D8E6F5;
+}
+
+#whiskermenu-window button:hover,
+#whiskermenu-window button:checked {
+  background-color: #163056;
+  color: #FFFFFF;
+}
+
+#whiskermenu-window treeview {
+  background-color: #10233E;
+  color: #FFFFFF;
+  border-radius: 10px;
+}
+
+#whiskermenu-window treeview:selected {
+  background-color: #F15A24;
+  color: #FFFFFF;
+}
+
+/* LightDM GTK Greeter */
+#panel_window {
+  background-color: rgba(11, 25, 44, 0.82);
+  color: #FFFFFF;
+  border-bottom: 1px solid #1E355A;
+}
+
+#login_window {
+  background-color: transparent;
+}
+
+#content_frame {
+  background-color: rgba(16, 35, 62, 0.88);
+  border: 1px solid rgba(0, 180, 216, 0.45);
+  border-radius: 18px;
+  padding: 20px;
+}
+
+#login_window entry {
+  background-color: #0B192C;
+  color: #FFFFFF;
+  border: 1px solid #264673;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+#login_window entry:focus {
+  border-color: #00B4D8;
+  box-shadow: 0 0 0 1px rgba(0, 180, 216, 0.55);
+}
+
+#login_window #login_button {
+  background-color: #F15A24;
+  background-image: none;
+  border-color: #F15A24;
+  border-radius: 10px;
+  color: #FFFFFF;
+  font-weight: 700;
+  padding: 10px 20px;
+}
+
+#login_window #login_button:hover {
+  background-color: #FF6F3C;
+  border-color: #F4A261;
+}
+
+/* Desktop icons */
+XfdesktopIconView.view {
+  background-color: transparent;
+  color: #FFFFFF;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}

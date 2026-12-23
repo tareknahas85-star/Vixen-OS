@@ -4,6 +4,6 @@ Name=Vixen AI HUD
 Name[ar]=شريط ذكاء Vixen
 Comment=AI-native glass command HUD powered by Gemini (Super+Space)
 Exec=/usr/local/bin/vixen-hud
-Icon=system-search
+Icon=vixen-ai
 Terminal=false
 Categories=System;Utility;

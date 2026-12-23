@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.1 — Interactive Fox #4 Desktop Companion (GTK3 + Cairo).
+
+Lightweight always-on AI mascot sitting on the desktop corner (~15-20 MB RAM).
+Reacts live to Vixen AI (thinking/working), drive-guard/host-guard alerts,
+supports drag-to-move, drag-and-drop files/text, hover pill, right-click menu,
+and smart auto-hide when another window goes fullscreen.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+FOX_ASSET = "/usr/share/vixen/assets/vixen-fox-companion.png"
+DRIVE_GUARD_JSON = Path("/run/vixen-drive-guard.json")
+POS_FILE = Path.home() / ".config" / "vixen-companion.json"
+CANVAS_W = 168
+CANVAS_H = 168
+FOX_SIZE = 104
+
+
+def state_file_path() -> Path:
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
+    return Path(runtime_dir) / "vixen-companion-state.json"
+
+
+def write_companion_state(state: str, message: str = "") -> None:
+    path = state_file_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"state": state, "message": message, "ts": time.time()}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def read_companion_state(path: Path | None = None, now: float | None = None) -> tuple[str, str]:
+    target = path or state_file_path()
+    cur = time.time() if now is None else now
+    if not target.exists():
+        return ("idle", "")
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        st = str(data.get("state", "idle"))
+        msg = str(data.get("message", ""))
+        ts = float(data.get("ts", 0))
+        # Auto-expire transient thinking/working/alert states after 45s
+        if st in {"thinking", "working"} and (cur - ts) > 45:
+            return ("idle", "")
+        if st == "alert" and (cur - ts) > 90:
+            return ("idle", "")
+        if st not in {"idle", "thinking", "working", "alert"}:
+            return ("idle", "")
+        return (st, msg)
+    except Exception:
+        return ("idle", "")
+
+
+def resolve_companion_status(
+    state_path: Path | None = None,
+    drive_guard_path: Path | None = None,
+    now: float | None = None,
+) -> tuple[str, str]:
+    st, msg = read_companion_state(state_path, now=now)
+    if st != "idle":
+        return (st, msg)
+    dg_path = drive_guard_path or DRIVE_GUARD_JSON
+    if dg_path.exists():
+        try:
+            dg = json.loads(dg_path.read_text(encoding="utf-8"))
+            d_st = str(dg.get("status", "healthy")).lower()
+            if d_st in {"warning", "critical"}:
+                return ("alert", f"Drive {d_st.upper()}!")
+        except Exception:
+            pass
+    return ("idle", "")
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def _active_window_fullscreen() -> bool:
+    if not shutil.which("xprop"):
+        return False
+    try:
+        root_out = subprocess.check_output(
+            ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=1.0,
+        )
+        if "#" not in root_out:
+            return False
+        wid = root_out.split("#", 1)[1].strip().split()[0]
+        if not wid or wid == "0x0":
+            return False
+        st_out = subprocess.check_output(
+            ["xprop", "-id", wid, "_NET_WM_STATE"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=1.0,
+        )
+        return "_NET_WM_STATE_FULLSCREEN" in st_out
+    except Exception:
+        return False
+
+
+def _rounded_rect(cr, x: float, y: float, w: float, h: float, r: float) -> None:
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def main() -> int:
+    import cairo  # noqa: PLC0415
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: PLC0415
+
+    class FoxCompanion(Gtk.Window):
+        def __init__(self) -> None:
+            super().__init__(type=Gtk.WindowType.TOPLEVEL)
+            self.set_title("Vixen Companion")
+            self.set_wmclass("Vixen-companion", "Vixen-companion")
+            self.set_decorated(False)
+            self.set_app_paintable(True)
+            self.set_keep_above(True)
+            self.set_skip_taskbar_hint(True)
+            self.set_skip_pager_hint(True)
+            self.set_accept_focus(False)
+            self.set_resizable(False)
+            self.set_default_size(CANVAS_W, CANVAS_H)
+            self.stick()
+
+            screen = self.get_screen()
+            visual = screen.get_rgba_visual()
+            if visual is not None and screen.is_composited():
+                self.set_visual(visual)
+
+            self.ar = is_ar_locale()
+            self.state = "idle"
+            self.message = ""
+            self.hover = False
+            self.dragging = False
+            self.drag_moved = False
+            self.drag_start_x = 0.0
+            self.drag_start_y = 0.0
+            self.win_start_x = 0
+            self.win_start_y = 0
+            self.t = 0.0
+            self.hidden_for_fs = False
+            self.last_fs_check = 0.0
+            self.last_state_check = 0.0
+
+            self.pixbuf = None
+            if os.path.exists(FOX_ASSET):
+                try:
+                    self.pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        FOX_ASSET, FOX_SIZE, FOX_SIZE, True
+                    )
+                except Exception:
+                    self.pixbuf = None
+
+            self.area = Gtk.DrawingArea()
+            self.area.set_size_request(CANVAS_W, CANVAS_H)
+            self.area.add_events(
+                Gdk.EventMask.BUTTON_PRESS_MASK
+                | Gdk.EventMask.BUTTON_RELEASE_MASK
+                | Gdk.EventMask.POINTER_MOTION_MASK
+                | Gdk.EventMask.ENTER_NOTIFY_MASK
+                | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            )
+            self.area.connect("draw", self._on_draw)
+            self.area.connect("button-press-event", self._on_press)
+            self.area.connect("button-release-event", self._on_release)
+            self.area.connect("motion-notify-event", self._on_motion)
+            self.area.connect("enter-notify-event", self._on_enter)
+            self.area.connect("leave-notify-event", self._on_leave)
+
+            # Drag & Drop files or text onto Fox #4
+            targets = [
+                Gtk.TargetEntry.new("text/uri-list", 0, 1),
+                Gtk.TargetEntry.new("UTF8_STRING", 0, 2),
+                Gtk.TargetEntry.new("text/plain", 0, 2),
+            ]
+            self.area.drag_dest_set(Gtk.DestDefaults.ALL, targets, Gdk.DragAction.COPY)
+            self.area.connect("drag-data-received", self._on_drop)
+
+            self.add(self.area)
+            self._restore_position(screen)
+            self.show_all()
+
+            GLib.timeout_add(65, self._tick)
+
+        def _restore_position(self, screen: Gdk.Screen) -> None:
+            sw = screen.get_width()
+            sh = screen.get_height()
+            default_x = max(20, sw - CANVAS_W - 24)
+            default_y = max(44, sh - CANVAS_H - 64)
+            if POS_FILE.exists():
+                try:
+                    data = json.loads(POS_FILE.read_text(encoding="utf-8"))
+                    x = max(0, min(int(data["x"]), sw - CANVAS_W))
+                    y = max(34, min(int(data["y"]), sh - CANVAS_H))
+                    self.move(x, y)
+                    return
+                except Exception:
+                    pass
+            self.move(default_x, default_y)
+
+        def _save_position(self) -> None:
+            try:
+                x, y = self.get_position()
+                POS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                POS_FILE.write_text(json.dumps({"x": x, "y": y}), encoding="utf-8")
+            except Exception:
+                pass
+
+        def _tick(self) -> bool:
+            now = time.time()
+            self.t += 0.065
+
+            if now - self.last_state_check >= 0.35:
+                self.last_state_check = now
+                self.state, self.message = resolve_companion_status(now=now)
+
+            if now - self.last_fs_check >= 1.5:
+                self.last_fs_check = now
+                fs = _active_window_fullscreen()
+                if fs and not self.hidden_for_fs:
+                    self.hidden_for_fs = True
+                    self.hide()
+                elif not fs and self.hidden_for_fs:
+                    self.hidden_for_fs = False
+                    self.show_all()
+
+            if not self.hidden_for_fs:
+                self.area.queue_draw()
+            return True
+
+        def _on_draw(self, _widget, cr: cairo.Context) -> bool:
+            # Clear fully transparent
+            cr.save()
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.paint()
+            cr.restore()
+
+            bob = math.sin(self.t * 2.1) * 2.8
+            pulse = 0.5 + 0.5 * math.sin(self.t * 4.5)
+
+            cx = CANVAS_W / 2.0
+            cy = CANVAS_H - (FOX_SIZE / 2.0) - 10.0 + bob
+
+            # Ambient state glow halo
+            if self.state == "thinking":
+                rgb = (0.0, 0.706, 0.847)   # #00B4D8
+                alpha = 0.28 + 0.22 * pulse
+            elif self.state == "working":
+                rgb = (0.945, 0.353, 0.141) # #F15A24
+                alpha = 0.30 + 0.22 * pulse
+            elif self.state == "alert":
+                rgb = (0.902, 0.224, 0.275) # #E63946
+                alpha = 0.35 + 0.25 * pulse
+            else:
+                rgb = (0.0, 0.706, 0.847)
+                alpha = 0.22 if self.hover else 0.10
+
+            grad = cairo.RadialGradient(cx, cy + 4, 14, cx, cy + 4, 62)
+            grad.add_color_stop_rgba(0.0, rgb[0], rgb[1], rgb[2], alpha)
+            grad.add_color_stop_rgba(1.0, rgb[0], rgb[1], rgb[2], 0.0)
+            cr.set_source(grad)
+            cr.arc(cx, cy + 4, 62, 0, 2 * math.pi)
+            cr.fill()
+
+            # Rotating cyber ring for active states
+            if self.state in {"thinking", "working", "alert"}:
+                cr.set_line_width(2.5)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.75)
+                ang = self.t * (3.2 if self.state != "alert" else 1.5)
+                cr.arc(cx, cy + 2, 54, ang, ang + 1.8)
+                cr.stroke()
+
+            # Fox #4 sprite
+            if self.pixbuf is not None:
+                pw = self.pixbuf.get_width()
+                ph = self.pixbuf.get_height()
+                Gdk.cairo_set_source_pixbuf(cr, self.pixbuf, cx - pw / 2.0, cy - ph / 2.0)
+                cr.paint()
+            else:
+                cr.set_source_rgba(0.945, 0.353, 0.141, 0.95)
+                cr.arc(cx, cy, 34, 0, 2 * math.pi)
+                cr.fill()
+
+            # Subtle happy sparkle on idle hover or every ~5s
+            sparkle_cycle = self.t % 5.5
+            if self.hover or (self.state == "idle" and sparkle_cycle < 0.45):
+                sa = 0.9 if self.hover else (1.0 - sparkle_cycle / 0.45)
+                cr.set_source_rgba(0.0, 0.706, 0.847, sa)
+                sx, sy = cx + 42, cy - 34
+                cr.set_line_width(1.8)
+                cr.move_to(sx - 5, sy)
+                cr.line_to(sx + 5, sy)
+                cr.move_to(sx, sy - 5)
+                cr.line_to(sx, sy + 5)
+                cr.stroke()
+
+            # Floating speech pill when hovered or active state
+            pill_text = ""
+            if self.state == "thinking":
+                pill_text = self.message or ("عم فكّر..." if self.ar else "Thinking...")
+            elif self.state == "working":
+                pill_text = self.message or ("عم نفّذ..." if self.ar else "Working...")
+            elif self.state == "alert":
+                pill_text = self.message or ("انتبه!" if self.ar else "Alert!")
+            elif self.hover:
+                pill_text = "اسأل Vixen AI..." if self.ar else "Ask Vixen AI..."
+
+            if pill_text:
+                pill_text = pill_text[:24]
+                cr.select_font_face("IBM Plex Sans Arabic", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                cr.set_font_size(12.0)
+                ext = cr.text_extents(pill_text)
+                pw = min(CANVAS_W - 8, max(78, ext.width + 20))
+                ph = 28
+                px = (CANVAS_W - pw) / 2.0
+                py = 8
+                _rounded_rect(cr, px, py, pw, ph, 14)
+                cr.set_source_rgba(0.063, 0.137, 0.243, 0.93)
+                cr.fill_preserve()
+                cr.set_line_width(1.4)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.85)
+                cr.stroke()
+                cr.set_source_rgba(1.0, 1.0, 1.0, 1.0)
+                tx = px + (pw - ext.width) / 2.0 - ext.x_bearing
+                ty = py + (ph - ext.height) / 2.0 - ext.y_bearing
+                cr.move_to(tx, ty)
+                cr.show_text(pill_text)
+
+            return True
+
+        def _on_enter(self, _w, _e) -> bool:
+            self.hover = True
+            return False
+
+        def _on_leave(self, _w, _e) -> bool:
+            self.hover = False
+            return False
+
+        def _on_press(self, _w, event: Gdk.EventButton) -> bool:
+            if event.button == 3:
+                self._show_menu(event)
+                return True
+            if event.button == 1:
+                self.dragging = True
+                self.drag_moved = False
+                self.drag_start_x = event.x_root
+                self.drag_start_y = event.y_root
+                self.win_start_x, self.win_start_y = self.get_position()
+                return True
+            return False
+
+        def _on_motion(self, _w, event: Gdk.EventMotion) -> bool:
+            if not self.dragging:
+                return False
+            dx = event.x_root - self.drag_start_x
+            dy = event.y_root - self.drag_start_y
+            if abs(dx) > 5 or abs(dy) > 5:
+                self.drag_moved = True
+            if self.drag_moved:
+                self.move(int(self.win_start_x + dx), int(self.win_start_y + dy))
+            return True
+
+        def _on_release(self, _w, event: Gdk.EventButton) -> bool:
+            if event.button == 1 and self.dragging:
+                self.dragging = False
+                if self.drag_moved:
+                    self._save_position()
+                else:
+                    subprocess.Popen(["/usr/local/bin/vixen-hud"])
+                return True
+            return False
+
+        def _on_drop(self, _w, _ctx, _x, _y, data, info, _time) -> None:
+            try:
+                if info == 1:
+                    uris = data.get_uris()
+                    if uris:
+                        parsed = urllib.parse.urlparse(uris[0])
+                        fpath = urllib.parse.unquote(parsed.path)
+                        if fpath:
+                            subprocess.Popen(["/usr/local/bin/vixen-hud", "--file", fpath])
+                            return
+                txt = (data.get_text() or "").strip()
+                if txt:
+                    subprocess.Popen(["/usr/local/bin/vixen-hud", "--prompt", txt])
+            except Exception:
+                pass
+
+        def _show_menu(self, event: Gdk.EventButton) -> None:
+            menu = Gtk.Menu()
+
+            def add(label: str, cb) -> None:
+                item = Gtk.MenuItem(label=label)
+                item.connect("activate", lambda *_: cb())
+                menu.append(item)
+
+            add("اسأل Vixen AI (Super+Space)" if self.ar else "Ask Vixen AI (Super+Space)",
+                lambda: subprocess.Popen(["/usr/local/bin/vixen-hud"]))
+            add("افحص الشاشة بالذكاء (Super+A)" if self.ar else "Analyze Screen (Super+A)",
+                lambda: subprocess.Popen(["/usr/local/bin/vixen-hud", "--with-screen"]))
+
+            menu.append(Gtk.SeparatorMenuItem())
+            mode_item = Gtk.MenuItem(label="وضع الذكاء" if self.ar else "AI Mode")
+            sub = Gtk.Menu()
+            for mid, lbl in [
+                ("full_auto", "⚡ تحكم كامل (Full-Auto)" if self.ar else "⚡ Full-Auto"),
+                ("guarded", "🛡️ محمي (Guarded)" if self.ar else "🛡️ Guarded"),
+                ("read_only", "🔒 قراءة فقط (Read-Only)" if self.ar else "🔒 Read-Only"),
+            ]:
+                mi = Gtk.MenuItem(label=lbl)
+                mi.connect("activate", lambda _m, m=mid: subprocess.Popen(["/usr/local/bin/vixen-ai-ctl", "mode", m]))
+                sub.append(mi)
+            mode_item.set_submenu(sub)
+            menu.append(mode_item)
+
+            add("📸 لقطة Btrfs فورية" if self.ar else "📸 Take Btrfs Snapshot",
+                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-snapshot", "create", "--manual", "companion"]))
+            add("🛡️ تشغيل وضع الخصوصية" if self.ar else "🛡️ Enable Privacy Mode",
+                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-privacy", "on"]))
+            add("🔄 فحص التحديثات" if self.ar else "🔄 Check Updates",
+                lambda: subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote('/usr/local/sbin/vixen-update apply; read -r -p Press_Enter')}"]))
+            add("⚙ مركز تحكم Vixen" if self.ar else "⚙ Vixen Control Center",
+                lambda: subprocess.Popen(["/usr/local/bin/vixen-control"]))
+
+            menu.append(Gtk.SeparatorMenuItem())
+            add("إخفاء الثعلب" if self.ar else "Hide Fox Companion", Gtk.main_quit)
+
+            menu.show_all()
+            menu.popup_at_pointer(event)
+
+    FoxCompanion()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

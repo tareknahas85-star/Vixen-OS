@@ -14,9 +14,10 @@ from vixen_apps.i18n import is_rtl, tr  # noqa: E402
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+FOX_ASSET = "/usr/share/vixen/assets/vixen-fox-companion.png"
 
 
 def load_vixen_css() -> None:
@@ -94,6 +95,13 @@ class SetupWizard(Gtk.Window):
         self.show_all()
 
     def _build_lang_step(self, box: Gtk.Box) -> None:
+        if os.path.exists(FOX_ASSET):
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(FOX_ASSET, 108, 108, True)
+                fox_img = Gtk.Image.new_from_pixbuf(pb)
+                box.pack_start(fox_img, False, False, 4)
+            except Exception:
+                pass
         t = Gtk.Label(label=tr("welcome_heading", self.lang))
         t.get_style_context().add_class("vixen-title")
         s = Gtk.Label(label=tr("choose_lang", self.lang))
@@ -107,9 +115,9 @@ class SetupWizard(Gtk.Window):
         b_en.connect("clicked", lambda *_: self._pick_lang("en"))
         btns.pack_start(b_ar, False, False, 0)
         btns.pack_start(b_en, False, False, 0)
-        box.pack_start(t, False, False, 16)
+        box.pack_start(t, False, False, 8)
         box.pack_start(s, False, False, 0)
-        box.pack_start(btns, False, False, 20)
+        box.pack_start(btns, False, False, 14)
 
     def _pick_lang(self, lang: str) -> None:
         self.lang = lang

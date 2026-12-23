@@ -231,6 +231,7 @@ if [ "$PROFILE" = "full" ]; then
   log "Installing XFCE 4.20 desktop, fonts, audio, wireless, printing, and firmware (full profile)"
   in_target apt-get install -y -q --no-install-recommends \
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
+    papirus-icon-theme xfce4-whiskermenu-plugin \
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
@@ -381,10 +382,14 @@ if [ "$PROFILE" = "full" ]; then
   for p in vixen-theme vixen-apps vixen-ai; do
     chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
   done
-  for b in lightdm xfce4-session picom vixen-hud vixen-control vixen-setup vixen-setup-session vixen-execd firefox-esr; do
+  for b in lightdm xfce4-session picom vixen-hud vixen-companion vixen-control vixen-setup vixen-setup-session vixen-execd firefox-esr; do
     chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/bin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
   done
   chk "Xorg server installed"                      '[ -x "$MNT/usr/bin/Xorg" ] || [ -x "$MNT/usr/lib/xorg/Xorg" ]'
+  chk "Vixen-CyberGlass GTK3 theme present"        '[ -s "$MNT/usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css" ]'
+  chk "Vixen-CyberGlass XFWM4 theme present"       '[ -s "$MNT/usr/share/themes/Vixen-CyberGlass/xfwm4/themerc" ]'
+  chk "Fox #4 companion asset present"             '[ -s "$MNT/usr/share/vixen/assets/vixen-fox-companion.png" ]'
+  chk "Vixen logo asset present"                   '[ -s "$MNT/usr/share/vixen/assets/vixen-logo.png" ]'
   chk "lightdm default session is xfce"            'grep -qs "user-session=xfce" "$MNT/etc/lightdm/lightdm.conf.d/40-vixen-session.conf"'
   chk "vixen-execd.service enabled"              '[ -L "$MNT/etc/systemd/system/multi-user.target.wants/vixen-execd.service" ]'
   chk "first-boot flag present"                  '[ -e "$MNT/etc/vixen-first-boot" ]'

@@ -1,25 +1,25 @@
-/* Vixen OS v2.0 — Unified GTK3/GTK4 Stylesheet
+/* Vixen OS v2.1 — Native Vixen Apps Stylesheet (vixen-setup, vixen-control, vixen-hud, vixen-companion)
  * Palette:
  *   Base Background : #0B192C
- *   Glass Surface   : rgba(16, 35, 62, 0.82)
- *   Card Border     : #1E355A
+ *   Glass Surface   : rgba(16, 35, 62, 0.90) (#10233E)
+ *   Card Border     : #264673
  *   Primary Accent  : #F15A24
  *   Highlight Gold  : #F4A261
  *   Secondary Cyan  : #00B4D8
  *   Primary Text    : #FFFFFF
- *   Secondary Text  : #A9BCD0
+ *   Secondary Text  : #D8E6F5
  */
 
 @define-color vixen_bg #0B192C;
 @define-color vixen_surface #10233E;
-@define-color vixen_surface_alt #142B4D;
-@define-color vixen_border #1E355A;
+@define-color vixen_surface_alt #152E52;
+@define-color vixen_border #264673;
 @define-color vixen_orange #F15A24;
 @define-color vixen_gold #F4A261;
 @define-color vixen_cyan #00B4D8;
 @define-color vixen_text #FFFFFF;
-@define-color vixen_text_dim #A9BCD0;
-@define-color vixen_text_muted #6E849F;
+@define-color vixen_text_dim #D8E6F5;
+@define-color vixen_text_muted #8EA8C6;
 @define-color vixen_success #2EC4B6;
 @define-color vixen_danger #E63946;
 
@@ -35,65 +35,92 @@ window,
 /* Glass cards & containers */
 .vixen-card,
 .vixen-hud {
-  background-color: rgba(16, 35, 62, 0.84);
+  background-color: rgba(16, 35, 62, 0.90);
   border: 1px solid @vixen_border;
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 16px;
 }
 
 .vixen-hud {
-  border-color: rgba(0, 180, 216, 0.55);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  border-color: rgba(0, 180, 216, 0.58);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.60);
 }
 
 .vixen-card-elevated {
-  background-color: rgba(20, 43, 77, 0.90);
+  background-color: rgba(21, 46, 82, 0.92);
   border: 1px solid @vixen_border;
   border-radius: 12px;
   padding: 14px;
 }
 
+.vixen-stat-card {
+  background-color: rgba(11, 25, 44, 0.85);
+  border: 1px solid #1E355A;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.vixen-companion-bubble {
+  background-color: rgba(16, 35, 62, 0.94);
+  border: 1px solid rgba(0, 180, 216, 0.65);
+  border-radius: 12px;
+  color: @vixen_text;
+  padding: 6px 12px;
+}
+
 /* Typography hierarchy */
 .vixen-title {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   color: @vixen_text;
 }
 
 .vixen-heading {
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 600;
   color: @vixen_text;
 }
 
 .vixen-caption {
-  font-size: 12px;
+  font-size: 12.5px;
   color: @vixen_text_dim;
 }
 
 .vixen-metric {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 700;
   color: @vixen_gold;
+}
+
+.vixen-metric-cyan {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 18px;
+  font-weight: 700;
+  color: @vixen_cyan;
+}
+
+.vixen-ok-text {
+  color: @vixen_success;
+  font-weight: 700;
 }
 
 /* Inputs & search entries */
 entry,
 textview,
 textview text {
-  background-color: rgba(11, 25, 44, 0.92);
+  background-color: rgba(11, 25, 44, 0.95);
   color: @vixen_text;
   border: 1px solid @vixen_border;
-  border-radius: 8px;
-  padding: 8px 12px;
+  border-radius: 10px;
+  padding: 9px 12px;
   caret-color: @vixen_cyan;
 }
 
 entry:focus,
 textview:focus {
   border-color: @vixen_cyan;
-  box-shadow: 0 0 0 1px rgba(0, 180, 216, 0.45);
+  box-shadow: 0 0 0 1px rgba(0, 180, 216, 0.50);
 }
 
 /* Buttons */
@@ -102,14 +129,14 @@ button {
   background-image: none;
   color: @vixen_text;
   border: 1px solid @vixen_border;
-  border-radius: 8px;
-  padding: 8px 16px;
-  font-weight: 500;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 600;
 }
 
 button:hover {
   border-color: @vixen_cyan;
-  background-color: #19355F;
+  background-color: #1D3E6E;
 }
 
 button.vixen-btn-primary,
@@ -137,11 +164,11 @@ button.destructive-action {
 button.vixen-btn-cyan {
   background-color: rgba(0, 180, 216, 0.16);
   border-color: @vixen_cyan;
-  color: @vixen_cyan;
+  color: #FFFFFF;
 }
 
 button.vixen-btn-cyan:hover {
-  background-color: rgba(0, 180, 216, 0.28);
+  background-color: rgba(0, 180, 216, 0.30);
 }
 
 /* Progress bars — cyan to gold to orange gradient */
@@ -149,13 +176,13 @@ progressbar trough {
   background-color: @vixen_bg;
   border: 1px solid @vixen_border;
   border-radius: 999px;
-  min-height: 8px;
+  min-height: 10px;
 }
 
 progressbar progress {
   background-image: linear-gradient(90deg, #00B4D8, #F4A261, #F15A24);
   border-radius: 999px;
-  min-height: 8px;
+  min-height: 10px;
 }
 
 /* Phase timeline nodes & badges */
@@ -165,21 +192,24 @@ progressbar progress {
   border-radius: 999px;
   border: 2px solid @vixen_border;
   background-color: @vixen_bg;
+  color: @vixen_text_dim;
 }
 
 .vixen-phase-node.active {
   border-color: @vixen_cyan;
   background-color: rgba(0, 180, 216, 0.35);
+  color: @vixen_cyan;
 }
 
 .vixen-phase-node.done {
   border-color: @vixen_orange;
   background-color: @vixen_orange;
+  color: @vixen_orange;
 }
 
 .vixen-badge {
   border-radius: 999px;
-  padding: 2px 10px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 700;
   border: 1px solid @vixen_border;
@@ -189,20 +219,20 @@ progressbar progress {
 
 .vixen-badge-full-auto {
   border-color: @vixen_orange;
-  color: @vixen_orange;
-  background-color: rgba(241, 90, 36, 0.14);
+  color: #FFFFFF;
+  background-color: rgba(241, 90, 36, 0.28);
 }
 
 .vixen-badge-guarded {
   border-color: @vixen_gold;
   color: @vixen_gold;
-  background-color: rgba(244, 162, 97, 0.14);
+  background-color: rgba(244, 162, 97, 0.16);
 }
 
 .vixen-badge-read-only {
   border-color: @vixen_cyan;
   color: @vixen_cyan;
-  background-color: rgba(0, 180, 216, 0.14);
+  background-color: rgba(0, 180, 216, 0.16);
 }
 
 /* Lists & sidebar rows */
@@ -213,22 +243,21 @@ listbox {
 }
 
 row {
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: @vixen_text_dim;
+}
+
+row:hover {
+  background-color: rgba(29, 62, 110, 0.45);
+  color: #FFFFFF;
 }
 
 row:selected {
-  background-color: rgba(0, 180, 216, 0.20);
+  background-color: rgba(0, 180, 216, 0.22);
   border: 1px solid @vixen_cyan;
-  color: @vixen_text;
-}
-
-/* Top panel / XFCE bar integration */
-#XfcePanelWindow,
-.xfce4-panel {
-  background-color: rgba(11, 25, 44, 0.86);
-  border-bottom: 1px solid @vixen_border;
-  color: @vixen_text;
+  color: #FFFFFF;
+  font-weight: 700;
 }
 
 /* Separators */
@@ -242,8 +271,8 @@ separator {
 scrollbar slider {
   background-color: @vixen_border;
   border-radius: 999px;
-  min-width: 6px;
-  min-height: 6px;
+  min-width: 7px;
+  min-height: 7px;
 }
 
 scrollbar slider:hover {

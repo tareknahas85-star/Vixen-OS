@@ -172,6 +172,13 @@ if dpkg-query -W -f='${Status}' vixen-apps 2>/dev/null | grep -q "install ok ins
   echo "  ok    vixen_apps and vixen_ai modules import cleanly"
 fi
 
+if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
+  [ -x /usr/local/bin/vixen-companion ]
+  [ -s /usr/share/vixen/assets/vixen-fox-companion.png ]
+  [ -s /usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css ]
+  echo "  ok    vixen-companion, Fox #4 asset, and Vixen-CyberGlass theme present"
+fi
+
 if dpkg-query -W -f='${Status}' lightdm 2>/dev/null | grep -q "install ok installed"; then
   [ -x /usr/bin/Xorg ] || [ -x /usr/lib/xorg/Xorg ]
   WIZARD_OK=0

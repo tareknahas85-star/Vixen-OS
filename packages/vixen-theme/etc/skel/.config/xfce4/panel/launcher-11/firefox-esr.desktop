@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Name[ar]=متصفح Firefox
+Icon=firefox-esr
+Exec=firefox-esr
+Categories=Network;WebBrowser;

@@ -16,9 +16,10 @@ from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gtk  # noqa: E402
 
 CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+LOGO_ASSET = "/usr/share/vixen/assets/vixen-logo.png"
 
 
 def load_css() -> None:
@@ -41,19 +42,41 @@ class ControlCenter(Gtk.Window):
     def __init__(self) -> None:
         self.lang = detect_lang()
         super().__init__(title=tr("app_title", self.lang))
-        self.set_default_size(940, 620)
+        self.set_wmclass("Vixen-control-center", "Vixen-control-center")
+        self.set_default_size(980, 640)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_default_direction(Gtk.TextDirection.RTL if is_rtl(self.lang) else Gtk.TextDirection.LTR)
         self.get_style_context().add_class("vixen-window")
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        outer.set_border_width(14)
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        outer.set_border_width(16)
         self.add(outer)
 
+        side_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        side_card.set_size_request(248, -1)
+        side_card.get_style_context().add_class("vixen-card")
+
+        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        if os.path.exists(LOGO_ASSET):
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO_ASSET, 40, 40, True)
+                brand.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+            except Exception:
+                pass
+        brand_txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        bl1 = Gtk.Label(label="Vixen OS", xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        bl1.get_style_context().add_class("vixen-heading")
+        bl2 = Gtk.Label(label="v2.1 Cyber-Glass", xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        bl2.get_style_context().add_class("vixen-caption")
+        brand_txt.pack_start(bl1, False, False, 0)
+        brand_txt.pack_start(bl2, False, False, 0)
+        brand.pack_start(brand_txt, True, True, 0)
+        side_card.pack_start(brand, False, False, 4)
+        side_card.pack_start(Gtk.Separator(), False, False, 2)
+
         self.sidebar = Gtk.ListBox()
-        self.sidebar.set_size_request(230, -1)
-        self.sidebar.get_style_context().add_class("vixen-card")
-        outer.pack_start(self.sidebar, False, False, 0)
+        side_card.pack_start(self.sidebar, True, True, 0)
+        outer.pack_start(side_card, False, False, 0)
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -91,23 +114,79 @@ class ControlCenter(Gtk.Window):
         box.pack_start(h, False, False, 0)
         return box
 
+    def _stat_tile(self, title: str, value: str, css_val_cls: str = "vixen-metric") -> Gtk.Box:
+        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        tile.get_style_context().add_class("vixen-stat-card")
+        tl = Gtk.Label(label=title, xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        tl.get_style_context().add_class("vixen-caption")
+        vl = Gtk.Label(label=value, xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        vl.get_style_context().add_class(css_val_cls)
+        tile.pack_start(tl, False, False, 0)
+        tile.pack_start(vl, False, False, 0)
+        return tile
+
     def _page_overview(self) -> Gtk.Box:
         box = self._card("nav_overview")
         status_text = tr("drive_healthy", self.lang)
+        dg_status = "healthy"
         dg_path = Path("/run/vixen-drive-guard.json")
         if dg_path.exists():
             try:
                 dg = json.loads(dg_path.read_text(encoding="utf-8"))
-                st = dg.get("status", "healthy")
-                status_text = tr(f"drive_{st}", self.lang)
+                dg_status = str(dg.get("status", "healthy"))
+                status_text = tr(f"drive_{dg_status}", self.lang)
             except Exception:
                 pass
-        box.pack_start(Gtk.Label(label=status_text, xalign=0.0), False, False, 0)
+
+        ai_mode = "guarded"
+        ai_cfg_path = Path("/etc/vixen/ai-config.json")
+        if ai_cfg_path.exists():
+            try:
+                ai_mode = str(json.loads(ai_cfg_path.read_text(encoding="utf-8")).get("mode", "guarded"))
+            except Exception:
+                pass
+
+        grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+        grid.pack_start(
+            self._stat_tile(
+                "Drive Health" if not is_rtl(self.lang) else "صحة الفلاشة/الكرت",
+                dg_status.upper(),
+                "vixen-ok-text" if dg_status == "healthy" else "vixen-metric",
+            ),
+            True,
+            True,
+            0,
+        )
+        grid.pack_start(
+            self._stat_tile(
+                "Filesystem" if not is_rtl(self.lang) else "نظام الملفات",
+                "Btrfs zstd:3",
+                "vixen-metric",
+            ),
+            True,
+            True,
+            0,
+        )
+        grid.pack_start(
+            self._stat_tile(
+                "AI Mode" if not is_rtl(self.lang) else "وضع الذكاء",
+                ai_mode.replace("_", "-").title(),
+                "vixen-metric-cyan",
+            ),
+            True,
+            True,
+            0,
+        )
+        box.pack_start(grid, False, False, 4)
+
+        st_lbl = Gtk.Label(label=status_text, xalign=0.0 if not is_rtl(self.lang) else 1.0)
+        box.pack_start(st_lbl, False, False, 0)
         df_out = run_text(["df", "-h", "/"])
         lbl_df = Gtk.Label(label=df_out or "Btrfs root mounted", xalign=0.0)
         lbl_df.get_style_context().add_class("vixen-caption")
         box.pack_start(lbl_df, False, False, 0)
 
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         upd_btn = Gtk.Button(label=tr("btn_apply_update", self.lang))
         upd_btn.get_style_context().add_class("vixen-btn-primary")
 
@@ -116,7 +195,14 @@ class ControlCenter(Gtk.Window):
             subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
 
         upd_btn.connect("clicked", on_update)
-        box.pack_start(upd_btn, False, False, 6)
+
+        fox_btn = Gtk.Button(label="إظهار الثعلب التفاعلي" if is_rtl(self.lang) else "Show Fox Companion")
+        fox_btn.get_style_context().add_class("vixen-btn-cyan")
+        fox_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion"], start_new_session=True))
+
+        actions.pack_start(upd_btn, False, False, 0)
+        actions.pack_start(fox_btn, False, False, 0)
+        box.pack_start(actions, False, False, 8)
         return box
 
     def _page_ai(self) -> Gtk.Box:

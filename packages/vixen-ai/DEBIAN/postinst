@@ -5,6 +5,7 @@ case "$1" in
   configure)
     for f in /usr/local/sbin/vixen-execd \
              /usr/local/bin/vixen-hud \
+             /usr/local/bin/vixen-companion \
              /usr/local/bin/vixen-ai-ctl; do
       [ -f "$f" ] && chmod 0755 "$f"
     done

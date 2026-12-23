@@ -44,15 +44,18 @@ for p in sorted(glob.glob("/sys/class/drm/card*-*/modes")):
     if mode:
         display_modes.append({"output": os.path.basename(os.path.dirname(p)), "mode": mode[0]})
 
-# Suggest DPI based on highest horizontal resolution
+# Suggest DPI based on highest horizontal resolution (HiDPI laptop friendly)
 suggested_dpi = 96
 for item in display_modes:
     try:
         w = int(item["mode"].split("x", 1)[0])
+        out_name = item.get("output", "")
         if w >= 3200:
             suggested_dpi = max(suggested_dpi, 168)
         elif w >= 2560:
-            suggested_dpi = max(suggested_dpi, 120)
+            suggested_dpi = max(suggested_dpi, 132)
+        elif w >= 1920 and ("eDP" in out_name or "LVDS" in out_name):
+            suggested_dpi = max(suggested_dpi, 108)
     except Exception:
         pass
 

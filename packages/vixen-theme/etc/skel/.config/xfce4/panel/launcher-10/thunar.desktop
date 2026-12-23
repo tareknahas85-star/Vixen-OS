@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[ar]=الملفات
+Icon=system-file-manager
+Exec=thunar
+Categories=System;FileManager;

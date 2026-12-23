@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen AI
+Name[ar]=ذكاء Vixen
+Icon=vixen-ai
+Exec=/usr/local/bin/vixen-hud
+Categories=Utility;

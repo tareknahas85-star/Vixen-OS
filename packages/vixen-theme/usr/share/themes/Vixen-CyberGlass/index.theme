@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Vixen-CyberGlass
+Comment=Vixen OS v2.1 Dark Navy Cyan Orange Cyber-Glass Theme
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Vixen-CyberGlass
+MetacityTheme=Vixen-CyberGlass
+IconTheme=Papirus-Dark
+CursorTheme=Adwaita
+ButtonLayout=:minimize,maximize,close

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Fox Companion
+Comment=Interactive Vixen AI Fox #4 desktop companion
+Exec=/usr/local/bin/vixen-companion
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

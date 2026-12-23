@@ -1,0 +1,22 @@
+/* XPM */
+static char *left_inactive[] = {
+"2 16 2 1",
+"a c #081220",
+"b c #13233A",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba",
+"ba"
+};

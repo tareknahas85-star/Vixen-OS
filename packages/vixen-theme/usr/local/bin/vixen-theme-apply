@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Apply Vixen OS v2.0 XFCE 4.20 desktop defaults, wallpaper, DPI, and keybindings."""
+"""Apply Vixen OS v2.1 Cyber-Glass desktop defaults, dual panels, icons, wallpaper, DPI, and keybindings."""
 from __future__ import annotations
 
 import argparse
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
+THEME_VERSION = "v2.1.0"
 MARKER = Path.home() / ".config" / "vixen-theme-applied"
 WALLPAPER = "/usr/share/vixen/wallpaper-v2.jpg"
 DPI_FILE = Path("/run/vixen-dpi")
+SKEL_CFG = Path("/etc/skel/.config")
+USER_CFG = Path.home() / ".config"
 
 
 def xfconf_set(channel: str, prop: str, value: str, vtype: str = "string") -> None:
@@ -25,23 +27,63 @@ def xfconf_set(channel: str, prop: str, value: str, vtype: str = "string") -> No
     )
 
 
+def sync_skel_configs() -> None:
+    """Copy updated v2.1 theme configs into user's ~/.config cleanly."""
+    rel_files = [
+        "gtk-3.0/gtk.css",
+        "picom/picom.conf",
+        "dunst/dunstrc",
+        "autostart/vixen-companion.desktop",
+        "xfce4/panel/whiskermenu-1.rc",
+        "xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",
+        "xfce4/panel/launcher-10/thunar.desktop",
+        "xfce4/panel/launcher-11/firefox-esr.desktop",
+        "xfce4/panel/launcher-12/xfce4-terminal.desktop",
+        "xfce4/panel/launcher-13/vixen-control.desktop",
+        "xfce4/panel/launcher-14/vixen-hud.desktop",
+        "xfce4/panel/launcher-15/xfce4-settings-manager.desktop",
+    ]
+    for rel in rel_files:
+        src = SKEL_CFG / rel
+        dst = USER_CFG / rel
+        if src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+
 def apply_wallpapers() -> None:
     if not shutil.which("xfconf-query") or not os.path.exists(WALLPAPER):
         return
+    props: set[str] = set()
     try:
         out = subprocess.check_output(
             ["xfconf-query", "-c", "xfce4-desktop", "-l"],
             text=True,
             stderr=subprocess.DEVNULL,
         )
-        props = [line.strip() for line in out.splitlines() if line.strip().endswith("/last-image")]
+        for line in out.splitlines():
+            s = line.strip()
+            if s.endswith("/last-image"):
+                props.add(s)
     except Exception:
-        props = []
+        pass
 
-    if not props:
-        props = ["/backdrop/screen0/monitor0/workspace0/last-image"]
-    for p in props:
+    # Always ensure monitor0 + connected xrandr outputs receive the wallpaper
+    props.add("/backdrop/screen0/monitor0/workspace0/last-image")
+    if shutil.which("xrandr"):
+        try:
+            xout = subprocess.check_output(["xrandr", "--query"], text=True, stderr=subprocess.DEVNULL)
+            for line in xout.splitlines():
+                if " connected" in line:
+                    name = line.split()[0]
+                    props.add(f"/backdrop/screen0/monitor{name}/workspace0/last-image")
+        except Exception:
+            pass
+
+    for p in sorted(props):
         xfconf_set("xfce4-desktop", p, WALLPAPER, "string")
+        style_prop = p.rsplit("/", 1)[0] + "/image-style"
+        xfconf_set("xfce4-desktop", style_prop, "5", "int")  # Zoomed
 
 
 def read_dpi() -> int:
@@ -53,29 +95,31 @@ def read_dpi() -> int:
 
 
 def apply_all() -> None:
-    # GTK & Xft appearance
-    xfconf_set("xsettings", "/Net/ThemeName", "Adwaita-dark")
-    xfconf_set("xsettings", "/Net/IconThemeName", "Adwaita")
+    sync_skel_configs()
+
+    # GTK, Icons, Fonts & HiDPI
+    xfconf_set("xsettings", "/Net/ThemeName", "Vixen-CyberGlass")
+    xfconf_set("xsettings", "/Net/IconThemeName", "Papirus-Dark")
+    xfconf_set("xsettings", "/Net/CursorThemeName", "Adwaita")
     xfconf_set("xsettings", "/Gtk/FontName", "IBM Plex Sans Arabic 11")
+    xfconf_set("xsettings", "/Gtk/MonospaceFontName", "JetBrains Mono 10")
     xfconf_set("xsettings", "/Xft/DPI", str(read_dpi()), "int")
     xfconf_set("xsettings", "/Xft/Antialias", "1", "int")
+    xfconf_set("xsettings", "/Xft/Hinting", "1", "int")
+    xfconf_set("xsettings", "/Xft/HintStyle", "hintslight")
+    xfconf_set("xsettings", "/Xft/RGBA", "rgb")
 
-    # Top panel (sleek non-Windows bar)
-    xfconf_set("xfce4-panel", "/panels/panel-1/position", "p=6;x=0;y=0")
-    xfconf_set("xfce4-panel", "/panels/panel-1/position-locked", "true", "bool")
-    xfconf_set("xfce4-panel", "/panels/panel-1/size", "32", "int")
-    xfconf_set("xfce4-panel", "/panels/panel-1/length", "100", "int")
-    xfconf_set("xfce4-panel", "/panels/panel-1/background-style", "1", "int")
-
-    # Window manager theme & clean titlebar layout
-    xfconf_set("xfwm4", "/general/theme", "Default-xhdpi")
-    xfconf_set("xfwm4", "/general/title_font", "IBM Plex Sans Arabic Medium 10")
+    # Window manager theme & crisp dark titlebars
+    xfconf_set("xfwm4", "/general/theme", "Vixen-CyberGlass")
+    xfconf_set("xfwm4", "/general/title_font", "IBM Plex Sans Arabic Bold 10")
+    xfconf_set("xfwm4", "/general/button_layout", "O|HMC")
+    xfconf_set("xfwm4", "/general/workspace_count", "3", "int")
     xfconf_set("xfwm4", "/general/use_compositing", "false", "bool")  # Picom handles compositing
 
     # Wallpaper across all active outputs
     apply_wallpapers()
 
-    # Global Vixen OS v2 shortcuts
+    # Global Vixen OS v2.1 shortcuts
     shortcuts = {
         "<Super>space": "/usr/local/bin/vixen-hud",
         "<Super>Escape": "/usr/local/bin/vixen-ai-ctl kill",
@@ -88,21 +132,47 @@ def apply_all() -> None:
     for accel, cmd in shortcuts.items():
         xfconf_set("xfce4-keyboard-shortcuts", f"/commands/custom/{accel}", cmd)
 
+    # Reload panel so Concept A top bar + floating dock take effect immediately
+    if os.environ.get("DISPLAY") and shutil.which("xfce4-panel"):
+        subprocess.Popen(
+            ["xfce4-panel", "-r"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    # Start Fox #4 companion if not already running
+    if os.environ.get("DISPLAY") and os.path.exists("/usr/local/bin/vixen-companion"):
+        rc = subprocess.run(["pgrep", "-f", "/usr/local/bin/vixen-companion"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        if rc != 0:
+            subprocess.Popen(
+                ["/usr/local/bin/vixen-companion"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Apply Vixen OS v2 theme defaults")
-    parser.add_argument("--once", action="store_true", help="Skip if already applied for this user")
-    parser.add_argument("--force", action="store_true", help="Re-apply even if marker exists")
+    parser = argparse.ArgumentParser(description="Apply Vixen OS v2.1 theme defaults")
+    parser.add_argument("--once", action="store_true", help="Skip if v2.1 already applied for this user")
+    parser.add_argument("--force", action="store_true", help="Re-apply even if marker matches")
     ns = parser.parse_args(argv)
 
-    if ns.once and not ns.force and MARKER.exists():
+    current_marker = ""
+    if MARKER.exists():
+        try:
+            current_marker = MARKER.read_text(encoding="utf-8").strip()
+        except Exception:
+            current_marker = ""
+
+    if ns.once and not ns.force and current_marker == THEME_VERSION:
         return 0
     if not os.environ.get("DISPLAY") and not ns.force:
         return 0
 
     apply_all()
     MARKER.parent.mkdir(parents=True, exist_ok=True)
-    MARKER.write_text("v2.0.0-alpha1\n", encoding="utf-8")
+    MARKER.write_text(f"{THEME_VERSION}\n", encoding="utf-8")
     return 0
 
 

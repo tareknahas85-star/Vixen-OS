@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[ar]=الطرفية
+Icon=utilities-terminal
+Exec=xfce4-terminal
+Categories=System;TerminalEmulator;

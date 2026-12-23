@@ -1,0 +1,27 @@
+# Vixen OS v2.1 — Cyber-Glass Flat XFWM4 Theme
+active_text_color=#FFFFFF
+inactive_text_color=#8FA6C4
+active_text_shadow_color=#0B192C
+inactive_text_shadow_color=#081220
+active_border_color=#1E355A
+inactive_border_color=#13233A
+active_hilight_color=#00B4D8
+inactive_hilight_color=#13233A
+active_shadow_color=#0B192C
+inactive_shadow_color=#081220
+
+button_layout=O|HMC
+button_offset=6
+button_spacing=4
+maximized_offset=0
+full_width_title=true
+title_horizontal_offset=8
+title_vertical_offset_active=0
+title_vertical_offset_inactive=0
+title_shadow_active=false
+title_shadow_inactive=false
+shadow_delta_height=2
+shadow_delta_width=0
+shadow_delta_x=0
+shadow_delta_y=-4
+show_app_icon=true

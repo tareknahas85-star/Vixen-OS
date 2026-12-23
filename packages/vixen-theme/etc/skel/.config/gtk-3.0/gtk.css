@@ -1,1 +1,4 @@
-@import url("file:///usr/share/vixen/theme/vixen.css");
+/* Vixen OS v2.1 — Minimal user GTK3 panel polish (full theme lives in Vixen-CyberGlass) */
+.xfce4-panel label {
+  color: #FFFFFF;
+}

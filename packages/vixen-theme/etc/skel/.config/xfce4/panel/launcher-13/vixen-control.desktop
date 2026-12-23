@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Control Center
+Name[ar]=مركز تحكم Vixen
+Icon=vixen-os
+Exec=/usr/local/bin/vixen-control
+Categories=Settings;System;

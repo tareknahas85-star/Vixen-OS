@@ -109,6 +109,7 @@ jobs:
             packages/vixen-ai/usr/lib/vixen_ai/*.py \
             packages/vixen-ai/usr/local/sbin/vixen-execd \
             packages/vixen-ai/usr/local/bin/vixen-ai-ctl \
+            packages/vixen-ai/usr/local/bin/vixen-companion \
             packages/vixen-ai/usr/local/bin/vixen-hud
 
       - name: Run unit tests

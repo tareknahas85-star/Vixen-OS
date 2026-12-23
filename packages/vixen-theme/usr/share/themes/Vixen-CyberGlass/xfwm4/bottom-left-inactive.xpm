@@ -1,0 +1,12 @@
+/* XPM */
+static char *bottom_left_inactive[] = {
+"6 6 2 1",
+"a c #081220",
+"b c #13233A",
+"aaaaaa",
+"aaaaaa",
+"aaaaaa",
+"aaaaaa",
+"aaaaaa",
+"bbbbbb"
+};

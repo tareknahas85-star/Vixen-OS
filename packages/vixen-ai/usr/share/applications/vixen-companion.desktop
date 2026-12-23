@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Fox Companion
+Name[ar]=ثعلب Vixen التفاعلي
+Comment=Interactive AI desktop companion powered by Gemini
+Icon=vixen-ai
+Exec=/usr/local/bin/vixen-companion
+Terminal=false
+Categories=Utility;
