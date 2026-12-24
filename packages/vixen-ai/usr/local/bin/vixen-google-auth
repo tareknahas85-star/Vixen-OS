@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.1 — One-Click Google Account / Gemini API Onboarding & Auth Dialog.
+
+Supports:
+  1. Google Account OAuth sign-in via `@google/gemini-cli`
+  2. Free Gemini API key from Google AI Studio (instant paste + live test)
+  3. `--first-login` mode (runs once on first desktop login if not yet connected)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, "/usr/lib")
+from vixen_ai.config import load_api_key, load_config, save_api_key, save_config  # noqa: E402
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+FOX_ASSET = "/usr/share/vixen/assets/vixen-fox-companion.png"
+DONE_MARKER = Path.home() / ".config" / "vixen-google-auth-done"
+AI_STUDIO_URL = "https://aistudio.google.com/apikey"
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def is_gemini_connected(home_dir: Path | None = None, api_key: str | None = None) -> bool:
+    """Return True if a Gemini API key or gemini-cli OAuth credentials are present."""
+    key = load_api_key() if api_key is None else api_key
+    if key and key.strip():
+        return True
+    home = home_dir if home_dir is not None else Path.home()
+    oauth_candidates = (
+        home / ".gemini" / "oauth_creds.json",
+        home / ".config" / "gemini" / "oauth_creds.json",
+        home / ".gemini" / "google_accounts.json",
+    )
+    for cred in oauth_candidates:
+        try:
+            if cred.is_file() and cred.stat().st_size > 2:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def mark_auth_done(marker: Path | None = None) -> None:
+    target = marker or DONE_MARKER
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f"{int(time.time())}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def open_url(url: str) -> None:
+    for browser in ("firefox-esr", "firefox", "xdg-open"):
+        if shutil.which(browser):
+            try:
+                subprocess.Popen(
+                    [browser, url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return
+            except OSError:
+                continue
+
+
+def test_gemini_api_key(api_key: str, model: str = "gemini-2.5-flash") -> tuple[bool, str]:
+    """Send a tiny live test prompt to verify the provided Gemini API key."""
+    key = (api_key or "").strip()
+    if not key:
+        return (False, "API key is empty.")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": "Reply with OK only."}]}],
+        "generationConfig": {"maxOutputTokens": 8},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            if 200 <= resp.status < 300:
+                return (True, "Connected to Gemini API!")
+            return (False, f"HTTP {resp.status}")
+    except urllib.error.HTTPError as exc:
+        return (False, f"HTTP {exc.code}: {exc.reason}")
+    except Exception as exc:
+        return (False, str(exc))
+
+
+def launch_google_oauth_terminal(ar: bool = False) -> None:
+    """Launch terminal running gemini-cli OAuth sign-in (auto-installing if missing)."""
+    try:
+        cfg = load_config()
+        cfg["provider"] = "gemini_cli_oauth"
+        save_config(cfg)
+    except Exception:
+        pass
+    mark_auth_done()
+
+    if ar:
+        msg_intro = "جاري تشغيل تسجيل الدخول بحساب Google عبر Gemini CLI..."
+        msg_install = "عم نثبّت @google/gemini-cli أول مرة، استنّى شوي..."
+        msg_done = "بس يفتح المتصفح سجّل دخول بحساب Google وبعدها ارجع لهون. اضغط Enter للإغلاق."
+    else:
+        msg_intro = "Launching Google Account sign-in via Gemini CLI..."
+        msg_install = "Installing @google/gemini-cli for first use..."
+        msg_done = "Complete Google sign-in in Firefox, then press Enter to close."
+
+    script = (
+        f"echo {shlex.quote(msg_intro)}; "
+        "if command -v gemini >/dev/null 2>&1; then "
+        "  gemini; "
+        "elif command -v npm >/dev/null 2>&1; then "
+        f"  echo {shlex.quote(msg_install)}; "
+        "  if sudo -n npm install -g --no-audit --no-fund @google/gemini-cli 2>/dev/null || npm install -g --prefix \"$HOME/.local\" --no-audit --no-fund @google/gemini-cli; then "
+        "    export PATH=\"$HOME/.local/bin:$PATH\"; "
+        "    gemini; "
+        "  else "
+        "    npx -y @google/gemini-cli; "
+        "  fi; "
+        "else "
+        "  echo 'Node.js/npm not found. Please install nodejs npm or use a free Gemini API key.'; "
+        "fi; "
+        f"echo ''; echo {shlex.quote(msg_done)}; read -r _"
+    )
+    if shutil.which("xfce4-terminal"):
+        subprocess.Popen(
+            ["xfce4-terminal", "--title=Vixen AI — Google Sign-In", "-e", f"bash -c {shlex.quote(script)}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    elif shutil.which("x-terminal-emulator"):
+        subprocess.Popen(
+            ["x-terminal-emulator", "-e", "bash", "-c", script],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def _run_gui() -> int:
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: PLC0415
+
+    if os.path.exists(CSS_PATH):
+        try:
+            provider = Gtk.CssProvider()
+            provider.load_from_path(CSS_PATH)
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        except Exception:
+            pass
+
+    class GoogleAuthWindow(Gtk.Window):
+        def __init__(self) -> None:
+            self.ar = is_ar_locale()
+            title = "Vixen AI — ربط حساب Google / Gemini" if self.ar else "Vixen AI — Connect Google / Gemini"
+            super().__init__(title=title)
+            self.set_wmclass("Vixen-google-auth", "Vixen-google-auth")
+            self.set_default_size(580, 480)
+            self.set_position(Gtk.WindowPosition.CENTER)
+            self.set_keep_above(True)
+            self.get_style_context().add_class("vixen-window")
+            if self.ar:
+                self.set_default_direction(Gtk.TextDirection.RTL)
+
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            root.set_border_width(20)
+            self.add(root)
+
+            # Header
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            if os.path.exists(FOX_ASSET):
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(FOX_ASSET, 68, 68, True)
+                    hdr.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                except Exception:
+                    pass
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            t = Gtk.Label(
+                label="اربط حساب Google / Gemini" if self.ar else "Connect Google / Gemini",
+                xalign=0.0,
+            )
+            t.get_style_context().add_class("vixen-title")
+            sub = Gtk.Label(
+                label=(
+                    "سجّل دخول بحساب Google أو حط مفتاح Gemini مجاني ليشتغل Vixen AI بكل قوته."
+                    if self.ar
+                    else "Sign in with Google or paste a free Gemini API key to unlock full Vixen AI control."
+                ),
+                xalign=0.0,
+            )
+            sub.set_line_wrap(True)
+            sub.get_style_context().add_class("vixen-caption")
+            tbox.pack_start(t, False, False, 0)
+            tbox.pack_start(sub, False, False, 0)
+            hdr.pack_start(tbox, True, True, 0)
+            root.pack_start(hdr, False, False, 0)
+
+            # Card 1: Google Account OAuth via gemini-cli
+            c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            c1.get_style_context().add_class("vixen-card")
+            c1_title = Gtk.Label(
+                label="1) حساب Google (OAuth عبر Gemini CLI)" if self.ar else "1) Google Account (OAuth via Gemini CLI)",
+                xalign=0.0,
+            )
+            c1_title.get_style_context().add_class("vixen-heading")
+            c1_desc = Gtk.Label(
+                label=(
+                    "بيفتحلك نافذة تسجيل دخول Google مباشرة بالمتصفح بدون ما تحتاج تنسخ أي مفتاح."
+                    if self.ar
+                    else "Opens Google sign-in right in Firefox — no API key copy/paste needed."
+                ),
+                xalign=0.0,
+            )
+            c1_desc.set_line_wrap(True)
+            c1_desc.get_style_context().add_class("vixen-caption")
+            btn_oauth = Gtk.Button(
+                label="🔑 تسجيل الدخول بحساب Google" if self.ar else "🔑 Sign in with Google Account"
+            )
+            btn_oauth.get_style_context().add_class("vixen-btn-primary")
+            btn_oauth.connect("clicked", self._on_oauth_clicked)
+            c1.pack_start(c1_title, False, False, 0)
+            c1.pack_start(c1_desc, False, False, 0)
+            c1.pack_start(btn_oauth, False, False, 2)
+            root.pack_start(c1, False, False, 0)
+
+            # Card 2: Free Gemini API Key
+            c2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            c2.get_style_context().add_class("vixen-card")
+            c2_title = Gtk.Label(
+                label="2) مفتاح Gemini مجاني (الأسرع والأضمن)" if self.ar else "2) Free Gemini API Key (Fastest & Most Reliable)",
+                xalign=0.0,
+            )
+            c2_title.get_style_context().add_class("vixen-heading")
+            btn_studio = Gtk.Button(
+                label="🌐 افتح Google AI Studio للحصول على مفتاح مجاني" if self.ar else "🌐 Open Google AI Studio for a Free Key"
+            )
+            btn_studio.get_style_context().add_class("vixen-btn-cyan")
+            btn_studio.connect("clicked", lambda *_: open_url(AI_STUDIO_URL))
+
+            key_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.key_entry = Gtk.Entry()
+            self.key_entry.set_placeholder_text("AIza..." if not self.ar else "الصق المفتاح هون (AIza...)")
+            self.key_entry.set_visibility(False)
+            self.key_entry.connect("activate", lambda *_: self._on_save_key())
+            existing = load_api_key()
+            if existing:
+                self.key_entry.set_text(existing)
+            self.btn_save = Gtk.Button(
+                label="✓ حفظ واختبار الاتصال" if self.ar else "✓ Save & Test Connection"
+            )
+            self.btn_save.get_style_context().add_class("vixen-btn-primary")
+            self.btn_save.connect("clicked", lambda *_: self._on_save_key())
+            key_row.pack_start(self.key_entry, True, True, 0)
+            key_row.pack_start(self.btn_save, False, False, 0)
+
+            self.status_lbl = Gtk.Label(label="", xalign=0.0)
+            self.status_lbl.set_line_wrap(True)
+            self.status_lbl.get_style_context().add_class("vixen-caption")
+            if is_gemini_connected():
+                self.status_lbl.set_text(
+                    "✓ متصل مسبقاً مع Gemini — جاهز للعمل!" if self.ar else "✓ Gemini is already connected!"
+                )
+                self.status_lbl.get_style_context().add_class("vixen-ok-text")
+
+            c2.pack_start(c2_title, False, False, 0)
+            c2.pack_start(btn_studio, False, False, 0)
+            c2.pack_start(key_row, False, False, 2)
+            c2.pack_start(self.status_lbl, False, False, 0)
+            root.pack_start(c2, False, False, 0)
+
+            # Footer
+            foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            btn_skip = Gtk.Button(label="لاحقاً" if self.ar else "Skip for now")
+            btn_skip.connect("clicked", self._on_skip)
+            foot.pack_end(btn_skip, False, False, 0)
+            root.pack_end(foot, False, False, 0)
+
+            self.connect("key-press-event", self._on_key)
+            self.connect("destroy", Gtk.main_quit)
+            self.show_all()
+
+        def _on_key(self, _w, event) -> bool:
+            if event.keyval == Gdk.KEY_Escape:
+                mark_auth_done()
+                self.destroy()
+                return True
+            return False
+
+        def _on_oauth_clicked(self, _btn) -> None:
+            launch_google_oauth_terminal(ar=self.ar)
+            self.status_lbl.set_text(
+                "تم فتح نافذة تسجيل الدخول بحساب Google. بعد الدخول ارجع للثعلب واسأله أي شي!"
+                if self.ar
+                else "Google sign-in terminal opened. After signing in, click Fox #4 to start!"
+            )
+
+        def _on_save_key(self) -> None:
+            key = self.key_entry.get_text().strip()
+            if not key:
+                self.status_lbl.set_text(
+                    "الصق مفتاح Gemini أولاً." if self.ar else "Please paste a Gemini API key first."
+                )
+                return
+            self.btn_save.set_sensitive(False)
+            self.status_lbl.set_text(
+                "عم نختبر الاتصال مع Gemini..." if self.ar else "Testing connection to Gemini..."
+            )
+
+            def worker() -> None:
+                try:
+                    save_api_key(key)
+                    cfg = load_config()
+                    cfg["provider"] = "gemini_api"
+                    model = str(cfg.get("model", "gemini-2.5-flash"))
+                    save_config(cfg)
+                    ok, msg = test_gemini_api_key(key, model=model)
+                except Exception as exc:
+                    ok, msg = (False, str(exc))
+
+                def finish() -> None:
+                    self.btn_save.set_sensitive(True)
+                    if ok:
+                        mark_auth_done()
+                        self.status_lbl.get_style_context().add_class("vixen-ok-text")
+                        self.status_lbl.set_text(
+                            "✓ جاهز! حسابك مربوط مع Gemini!" if self.ar else "✓ Connected! Gemini is ready."
+                        )
+                    else:
+                        self.status_lbl.set_text(
+                            f"تم حفظ المفتاح لكن الاختبار فشل: {msg}" if self.ar else f"Key saved, test failed: {msg}"
+                        )
+
+                GLib.idle_add(finish)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _on_skip(self, _btn) -> None:
+            mark_auth_done()
+            self.destroy()
+
+    GoogleAuthWindow()
+    Gtk.main()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Vixen AI Google / Gemini Sign-In")
+    parser.add_argument("--first-login", action="store_true", help="Only open on first login if not connected")
+    ns = parser.parse_args(argv)
+
+    if ns.first_login:
+        if is_gemini_connected() or DONE_MARKER.exists():
+            return 0
+        time.sleep(2.5)
+        if not os.environ.get("DISPLAY"):
+            return 0
+
+    return _run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

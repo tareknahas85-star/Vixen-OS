@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Google Auth Onboarding
+Comment=Connect Google Account or free Gemini API key on first login
+Exec=/usr/local/bin/vixen-google-auth --first-login
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

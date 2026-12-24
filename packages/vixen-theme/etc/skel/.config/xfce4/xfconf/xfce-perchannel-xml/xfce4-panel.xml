@@ -38,7 +38,7 @@
       <property name="position-locked" type="bool" value="true"/>
       <property name="size" type="uint" value="52"/>
       <property name="icon-size" type="uint" value="32"/>
-      <property name="autohide-behavior" type="uint" value="1"/>
+      <property name="autohide-behavior" type="uint" value="0"/>
       <property name="background-style" type="uint" value="1"/>
       <property name="background-rgba" type="array">
         <value type="double" value="0.062745"/>

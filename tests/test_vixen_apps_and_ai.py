@@ -38,6 +38,7 @@ def load_script(name: str, rel_path: str):
 
 execd = load_script("vixen_execd", "packages/vixen-ai/usr/local/sbin/vixen-execd")
 companion = load_script("vixen_companion", "packages/vixen-ai/usr/local/bin/vixen-companion")
+google_auth = load_script("vixen_google_auth", "packages/vixen-ai/usr/local/bin/vixen-google-auth")
 
 
 class TestI18nAndKits(unittest.TestCase):
@@ -149,6 +150,13 @@ class TestOfflineIntents(unittest.TestCase):
         self.assertEqual(parse_offline_intent("شغّل الخصوصية")["intent"], "privacy_on")
         self.assertEqual(parse_offline_intent("فحص العتاد")["intent"], "hw_report")
         self.assertEqual(parse_offline_intent("خذ لقطة")["intent"], "snapshot_create")
+        self.assertEqual(parse_offline_intent("مرحبا")["intent"], "greeting")
+        self.assertEqual(parse_offline_intent("مرحبا")["command"], "")
+        self.assertEqual(parse_offline_intent("بطارية")["intent"], "battery")
+        self.assertEqual(parse_offline_intent("disk space")["intent"], "disk_space")
+        self.assertEqual(parse_offline_intent("واي فاي")["intent"], "network")
+        self.assertEqual(parse_offline_intent("ربط غوغل")["intent"], "google_login")
+        self.assertEqual(parse_offline_intent("google login")["intent"], "google_login")
         self.assertIsNone(parse_offline_intent("explain quantum physics"))
 
 
@@ -188,6 +196,7 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
             REPO_ROOT / "packages/vixen-ai/usr/local/sbin/vixen-execd",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-ai-ctl",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion",
+            REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-google-auth",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-hud",
         ]
         py_files.extend((REPO_ROOT / "packages").rglob("*.py"))
@@ -243,6 +252,35 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
             # Drive-guard warning escalates to alert when companion is idle
             dg.write_text(json.dumps({"status": "warning"}), encoding="utf-8")
             self.assertEqual(companion.resolve_companion_status(sp, dg, now=now + 60)[0], "alert")
+
+    def test_v211_transparency_pangocairo_panels_desktop_and_auth(self):
+        comp_src = (REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion").read_text(encoding="utf-8")
+        self.assertIn("PangoCairo", comp_src)
+        self.assertNotIn("cr.show_text(", comp_src)
+        self.assertIn("composited-changed", comp_src)
+        self.assertIn("vixen-transparent-win", comp_src)
+
+        panel_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertIn('name="autohide-behavior" type="uint" value="0"', panel_xml)
+
+        desktop_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml").read_text(encoding="utf-8")
+        self.assertIn('name="style" type="int" value="0"', desktop_xml)
+        self.assertIn('name="show-removable" type="bool" value="false"', desktop_xml)
+
+        xfwm_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml").read_text(encoding="utf-8")
+        self.assertIn('name="use_compositing" type="bool" value="true"', xfwm_xml)
+
+        picom_desk = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/autostart/vixen-picom.desktop").read_text(encoding="utf-8")
+        self.assertIn("X-GNOME-Autostart-enabled=false", picom_desk)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.assertFalse(google_auth.is_gemini_connected(home_dir=home, api_key=""))
+            self.assertTrue(google_auth.is_gemini_connected(home_dir=home, api_key="AIzaTestKey"))
+            cred = home / ".gemini" / "oauth_creds.json"
+            cred.parent.mkdir(parents=True, exist_ok=True)
+            cred.write_text('{"access_token":"x"}', encoding="utf-8")
+            self.assertTrue(google_auth.is_gemini_connected(home_dir=home, api_key=""))
 
 
 if __name__ == "__main__":

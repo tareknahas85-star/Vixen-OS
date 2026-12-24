@@ -1,36 +1,53 @@
 #!/usr/bin/env python3
-"""Vixen OS v2.1 — Interactive Fox #4 Desktop Companion (GTK3 + Cairo).
+"""Vixen OS v2.1 — Interactive Fox #4 Desktop Companion with Inline Popup Card.
 
-Lightweight always-on AI mascot sitting on the desktop corner (~15-20 MB RAM).
-Reacts live to Vixen AI (thinking/working), drive-guard/host-guard alerts,
-supports drag-to-move, drag-and-drop files/text, hover pill, right-click menu,
-and smart auto-hide when another window goes fullscreen.
+Always-on lightweight AI mascot sitting on the desktop corner:
+  - True RGBA transparency (unconditional RGBA visual + transparent CSS + composited-changed)
+  - Proper Arabic RTL text shaping via PangoCairo (never reversed/disconnected Cairo show_text)
+  - Sleek inline Cyber-Glass popup card emerging directly from Fox #4 on left-click
+  - Single-instance Unix control socket (/run/user/$UID/vixen-companion.sock)
+  - Guaranteed non-hanging background AI/execd calls with try/except/finally state resets
 """
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
 
 FOX_ASSET = "/usr/share/vixen/assets/vixen-fox-companion.png"
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+EXEC_SOCKET_PATH = "/run/vixen-execd.sock"
 DRIVE_GUARD_JSON = Path("/run/vixen-drive-guard.json")
 POS_FILE = Path.home() / ".config" / "vixen-companion.json"
 CANVAS_W = 168
 CANVAS_H = 168
 FOX_SIZE = 104
+POPUP_W = 432
+POPUP_H = 446
+
+
+def runtime_dir_path() -> Path:
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}")
 
 
 def state_file_path() -> Path:
-    uid = os.getuid() if hasattr(os, "getuid") else 0
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
-    return Path(runtime_dir) / "vixen-companion-state.json"
+    return runtime_dir_path() / "vixen-companion-state.json"
+
+
+def control_socket_path() -> Path:
+    return runtime_dir_path() / "vixen-companion.sock"
 
 
 def write_companion_state(state: str, message: str = "") -> None:
@@ -127,12 +144,589 @@ def _rounded_rect(cr, x: float, y: float, w: float, h: float, r: float) -> None:
     cr.close_path()
 
 
-def main() -> int:
+def _send_control_command(payload: dict) -> bool:
+    sock_path = control_socket_path()
+    if not sock_path.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.5)
+            sock.connect(str(sock_path))
+            sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+            _ = sock.recv(256)
+        return True
+    except OSError:
+        return False
+
+
+def daemon_call(payload: dict, timeout: float = 60.0) -> dict:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(EXEC_SOCKET_PATH)
+            sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+            buf = b""
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                if b"\n" in buf:
+                    break
+        if not buf:
+            return {"ok": False, "error": "Empty response from vixen-execd"}
+        return json.loads(buf.decode("utf-8").strip())
+    except FileNotFoundError:
+        return {"ok": False, "error": "vixen-execd socket not found (/run/vixen-execd.sock). Is vixen-execd running?"}
+    except socket.timeout:
+        return {"ok": False, "error": f"vixen-execd timed out after {int(timeout)}s"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _has_gemini_auth() -> bool:
+    sys.path.insert(0, "/usr/lib")
+    try:
+        from vixen_ai.config import load_api_key  # noqa: PLC0415
+
+        if load_api_key():
+            return True
+    except Exception:
+        pass
+    home = Path.home()
+    for p in (
+        home / ".gemini" / "oauth_creds.json",
+        home / ".config" / "gemini" / "oauth_creds.json",
+        home / ".gemini" / "google_accounts.json",
+    ):
+        try:
+            if p.is_file() and p.stat().st_size > 2:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Vixen OS Fox #4 Interactive Desktop Companion")
+    parser.add_argument("--toggle", action="store_true", help="Toggle the inline Fox #4 popup card")
+    parser.add_argument("--with-screen", action="store_true", help="Include screenshot analysis")
+    parser.add_argument("--hardware-doctor", action="store_true", help="Run hardware report immediately")
+    parser.add_argument("--file", default=None, help="File dropped onto Fox companion")
+    parser.add_argument("--prompt", default=None, help="Initial prompt to execute")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ns = parse_cli_args(argv)
+    cmd_payload = {
+        "action": "toggle",
+        "with_screen": bool(ns.with_screen),
+        "hardware_doctor": bool(ns.hardware_doctor),
+        "file": ns.file,
+        "prompt": ns.prompt,
+    }
+    has_action = ns.toggle or ns.with_screen or ns.hardware_doctor or ns.file or ns.prompt
+
+    # Forward to existing companion instance if already running
+    if _send_control_command(cmd_payload if has_action else {"action": "ping"}):
+        return 0
+
     import cairo  # noqa: PLC0415
     import gi  # noqa: PLC0415
 
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: PLC0415
+    gi.require_version("Pango", "1.0")
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo  # noqa: PLC0415
+
+    sys.path.insert(0, "/usr/lib")
+    from vixen_ai.config import load_api_key, load_config, save_config  # noqa: E402
+    from vixen_ai.gemini_client import GeminiClient  # noqa: E402
+
+    # Load base Vixen CSS + guaranteed transparent window overrides
+    screen_default = Gdk.Screen.get_default()
+    if screen_default is not None:
+        if os.path.exists(CSS_PATH):
+            try:
+                base_css = Gtk.CssProvider()
+                base_css.load_from_path(CSS_PATH)
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen_default, base_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+            except Exception:
+                pass
+        try:
+            inline_css = Gtk.CssProvider()
+            inline_css.load_from_data(
+                b"""
+                window.vixen-transparent-win {
+                    background-color: transparent;
+                    background-image: none;
+                    border: none;
+                    box-shadow: none;
+                }
+                window.vixen-fox-popup {
+                    background-color: rgba(11, 25, 44, 0.96);
+                    border: 1.5px solid rgba(0, 180, 216, 0.72);
+                    border-radius: 16px;
+                }
+                .vixen-popup-header {
+                    padding-bottom: 4px;
+                }
+                .vixen-mode-active {
+                    border-width: 2px;
+                    box-shadow: 0 0 8px rgba(0, 180, 216, 0.45);
+                }
+                .vixen-chip-btn {
+                    padding: 4px 8px;
+                    font-size: 11.5px;
+                    border-radius: 999px;
+                }
+                """
+            )
+            Gtk.StyleContext.add_provider_for_screen(
+                screen_default, inline_css, Gtk.STYLE_PROVIDER_PRIORITY_USER
+            )
+        except Exception:
+            pass
+
+    class FoxPopup(Gtk.Window):
+        """Sleek inline Cyber-Glass command & status card anchored right beside Fox #4."""
+
+        def __init__(self, companion: "FoxCompanion") -> None:
+            super().__init__(type=Gtk.WindowType.TOPLEVEL)
+            self.companion = companion
+            self.ar = companion.ar
+            self.set_title("Vixen AI")
+            self.set_wmclass("Vixen-companion-popup", "Vixen-companion-popup")
+            self.set_decorated(False)
+            self.set_app_paintable(False)
+            self.set_keep_above(True)
+            self.set_skip_taskbar_hint(True)
+            self.set_skip_pager_hint(True)
+            self.set_resizable(False)
+            self.set_default_size(POPUP_W, POPUP_H)
+            self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+            self.get_style_context().add_class("vixen-fox-popup")
+            if self.ar:
+                self.set_default_direction(Gtk.TextDirection.RTL)
+
+            screen = self.get_screen()
+            visual = screen.get_rgba_visual()
+            if visual is not None:
+                self.set_visual(visual)
+
+            self.cfg = load_config()
+            self.mode = str(self.cfg.get("mode", "guarded"))
+            self.last_snapshot_id: str | None = None
+            self.pending_action: dict | None = None
+            self.mode_buttons: dict[str, Gtk.Button] = {}
+
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            root.set_border_width(12)
+            self.add(root)
+
+            # 1. Compact Header
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            hdr.get_style_context().add_class("vixen-popup-header")
+            if os.path.exists(FOX_ASSET):
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(FOX_ASSET, 28, 28, True)
+                    hdr.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                except Exception:
+                    pass
+            title = Gtk.Label(label="Vixen AI", xalign=0.0)
+            title.get_style_context().add_class("vixen-heading")
+            hdr.pack_start(title, False, False, 2)
+
+            self.status_dot = Gtk.Label(label="●")
+            self.status_dot.get_style_context().add_class("vixen-ok-text")
+            hdr.pack_start(self.status_dot, False, False, 2)
+
+            btn_close = Gtk.Button(label="✕")
+            btn_close.get_style_context().add_class("vixen-chip-btn")
+            btn_close.connect("clicked", lambda *_: self.hide())
+            hdr.pack_end(btn_close, False, False, 0)
+
+            btn_stop = Gtk.Button(label="⏹ إيقاف" if self.ar else "⏹ Stop")
+            btn_stop.get_style_context().add_class("vixen-btn-danger")
+            btn_stop.get_style_context().add_class("vixen-chip-btn")
+            btn_stop.connect("clicked", self._on_stop)
+            hdr.pack_end(btn_stop, False, False, 0)
+            root.pack_start(hdr, False, False, 0)
+
+            # 2. Mode Switcher Row
+            mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            mode_defs = [
+                ("full_auto", "⚡ تحكم كامل" if self.ar else "⚡ Full-Auto", "vixen-badge-full-auto"),
+                ("guarded", "🛡️ محمي" if self.ar else "🛡️ Guarded", "vixen-badge-guarded"),
+                ("read_only", "🔒 قراءة فقط" if self.ar else "🔒 Read-Only", "vixen-badge-read-only"),
+            ]
+            for mid, mlbl, mcls in mode_defs:
+                mb = Gtk.Button(label=mlbl)
+                mb.get_style_context().add_class("vixen-badge")
+                mb.get_style_context().add_class("vixen-chip-btn")
+                mb.get_style_context().add_class(mcls)
+                mb.connect("clicked", lambda _b, m=mid: self._set_mode(m))
+                mode_row.pack_start(mb, True, True, 0)
+                self.mode_buttons[mid] = mb
+            self._highlight_mode_buttons()
+            root.pack_start(mode_row, False, False, 0)
+
+            # 3. Google / Gemini Connection Banner (shown when unauthenticated)
+            self.auth_btn = Gtk.Button(
+                label="🔑 ربط حساب Google / Gemini لتفعيل الذكاء الكامل"
+                if self.ar
+                else "🔑 Connect Google / Gemini for Full AI"
+            )
+            self.auth_btn.get_style_context().add_class("vixen-btn-cyan")
+            self.auth_btn.get_style_context().add_class("vixen-chip-btn")
+            self.auth_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-google-auth"]))
+            root.pack_start(self.auth_btn, False, False, 0)
+
+            # 4. Prompt Input Row
+            in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.entry = Gtk.Entry()
+            self.entry.set_placeholder_text(
+                "اسألني أو اكتب أمر..." if self.ar else "Ask or type a command..."
+            )
+            self.entry.connect("activate", lambda *_: self._submit())
+
+            self.btn_screen = Gtk.ToggleButton(label="📷")
+            self.btn_screen.set_tooltip_text("افحص الشاشة" if self.ar else "Analyze screen")
+            self.btn_screen.get_style_context().add_class("vixen-chip-btn")
+
+            btn_go = Gtk.Button(label="◀" if self.ar else "▶")
+            btn_go.get_style_context().add_class("vixen-btn-primary")
+            btn_go.connect("clicked", lambda *_: self._submit())
+
+            in_row.pack_start(self.entry, True, True, 0)
+            in_row.pack_start(self.btn_screen, False, False, 0)
+            in_row.pack_start(btn_go, False, False, 0)
+            root.pack_start(in_row, False, False, 0)
+
+            # 5. Quick Action Chips (2 tidy rows x 3 columns)
+            grid = Gtk.Grid()
+            grid.set_column_spacing(6)
+            grid.set_row_spacing(6)
+            grid.set_column_homogeneous(True)
+            chips = [
+                ("📸 لقطة Btrfs" if self.ar else "📸 Btrfs Snap", lambda: self._quick_cmd("خذ لقطة")),
+                ("🔄 تحديث" if self.ar else "🔄 Update", lambda: self._quick_cmd("حدّث Vixen")),
+                ("🩺 فحص العتاد" if self.ar else "🩺 Hardware", lambda: self._quick_cmd("فحص العتاد")),
+                ("🛡️ خصوصية" if self.ar else "🛡️ Privacy", lambda: self._quick_cmd("شغّل الخصوصية")),
+                ("🔑 ربط Google" if self.ar else "🔑 Google Auth", lambda: subprocess.Popen(["/usr/local/bin/vixen-google-auth"])),
+                ("⚙ تحكم" if self.ar else "⚙ Control", lambda: subprocess.Popen(["/usr/local/bin/vixen-control"])),
+            ]
+            for idx, (clbl, cb) in enumerate(chips):
+                btn = Gtk.Button(label=clbl)
+                btn.get_style_context().add_class("vixen-badge")
+                btn.get_style_context().add_class("vixen-chip-btn")
+                btn.connect("clicked", lambda _b, fn=cb: fn())
+                grid.attach(btn, idx % 3, idx // 3, 1, 1)
+            root.pack_start(grid, False, False, 0)
+
+            # 6. Gradient Progress Bar
+            self.progress = Gtk.ProgressBar()
+            self.progress.set_fraction(0.0)
+            root.pack_start(self.progress, False, False, 0)
+
+            # 7. Compact Scrollable Reply View
+            scroller = Gtk.ScrolledWindow()
+            scroller.set_min_content_height(132)
+            scroller.set_vexpand(True)
+            self.log_view = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            scroller.add(self.log_view)
+            root.pack_start(scroller, True, True, 0)
+
+            # 8. Approve / Cancel Confirmation Bar (hidden until needed)
+            self.confirm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.confirm_lbl = Gtk.Label(label="", xalign=0.0)
+            self.confirm_lbl.set_line_wrap(True)
+            b_ok = Gtk.Button(label="✓ موافق" if self.ar else "✓ Approve")
+            b_ok.get_style_context().add_class("vixen-btn-primary")
+            b_ok.get_style_context().add_class("vixen-chip-btn")
+            b_ok.connect("clicked", lambda *_: self._approve_pending())
+            b_no = Gtk.Button(label="✕ إلغاء" if self.ar else "✕ Cancel")
+            b_no.get_style_context().add_class("vixen-chip-btn")
+            b_no.connect("clicked", lambda *_: self._clear_confirm())
+            self.confirm_bar.pack_start(self.confirm_lbl, True, True, 0)
+            self.confirm_bar.pack_end(b_no, False, False, 0)
+            self.confirm_bar.pack_end(b_ok, False, False, 0)
+            root.pack_start(self.confirm_bar, False, False, 0)
+
+            # 9. Rollback Checkpoint Bar (hidden until needed)
+            self.rb_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.rb_lbl = Gtk.Label(label="", xalign=0.0)
+            b_rb = Gtk.Button(label="↺ تراجع" if self.ar else "↺ Rollback")
+            b_rb.get_style_context().add_class("vixen-btn-cyan")
+            b_rb.get_style_context().add_class("vixen-chip-btn")
+            b_rb.connect("clicked", lambda *_: self._rollback())
+            self.rb_bar.pack_start(self.rb_lbl, True, True, 0)
+            self.rb_bar.pack_end(b_rb, False, False, 0)
+            root.pack_start(self.rb_bar, False, False, 0)
+
+            greeting = (
+                "أهلاً! أنا رفيقك Vixen AI. اكتب أي أمر أو سؤال هون.\nأمثلة: بطارية / مساحة / واي فاي / سطوع 50 / فحص العتاد"
+                if self.ar
+                else "Hi! I'm Vixen AI. Type a question or command.\nExamples: battery / disk space / wifi / brightness 50 / hardware report"
+            )
+            self._append(greeting)
+
+            self.connect("key-press-event", self._on_key)
+            self.connect("delete-event", self._on_delete)
+
+        def _on_delete(self, _w, _e) -> bool:
+            self.hide()
+            return True
+
+        def _on_key(self, _w, event) -> bool:
+            if event.keyval == Gdk.KEY_Escape:
+                self.hide()
+                return True
+            return False
+
+        def refresh_auth_banner(self) -> None:
+            connected = _has_gemini_auth()
+            if connected:
+                self.auth_btn.hide()
+            else:
+                self.auth_btn.show()
+
+        def reposition_near_fox(self) -> None:
+            screen = self.companion.get_screen()
+            sw = screen.get_width()
+            sh = screen.get_height()
+            fx, fy = self.companion.get_position()
+
+            # Prefer placing card above Fox #4; fall back to below or beside
+            px = fx + (CANVAS_W - POPUP_W) if (fx + CANVAS_W > sw / 2) else fx
+            py = fy - POPUP_H - 6
+            if py < 40:
+                py = fy + CANVAS_H + 6
+            if py + POPUP_H > sh - 12:
+                py = max(40, sh - POPUP_H - 64)
+            px = max(12, min(int(px), max(12, sw - POPUP_W - 12)))
+            py = max(40, min(int(py), max(40, sh - POPUP_H - 12)))
+            self.move(px, py)
+
+        def open_popup(
+            self,
+            with_screen: bool = False,
+            hardware_doctor: bool = False,
+            file_path: str | None = None,
+            initial_prompt: str | None = None,
+        ) -> None:
+            self.cfg = load_config()
+            self.mode = str(self.cfg.get("mode", "guarded"))
+            self._highlight_mode_buttons()
+            self.btn_screen.set_active(bool(with_screen))
+            self.reposition_near_fox()
+            self.show_all()
+            self.confirm_bar.hide()
+            self.rb_bar.hide()
+            self.refresh_auth_banner()
+            self.present()
+            self.entry.grab_focus()
+
+            if file_path:
+                self.entry.set_text(f"Inspect file: {file_path}")
+                self._append(f"[file] {file_path}")
+            elif initial_prompt:
+                self.entry.set_text(initial_prompt)
+                self._submit()
+            elif hardware_doctor:
+                self.entry.set_text("فحص العتاد")
+                self._submit()
+
+        def toggle_popup(self, **kwargs) -> None:
+            has_payload = any(kwargs.get(k) for k in ("with_screen", "hardware_doctor", "file_path", "initial_prompt"))
+            if self.get_visible() and not has_payload:
+                self.hide()
+            else:
+                self.open_popup(**kwargs)
+
+        def _highlight_mode_buttons(self) -> None:
+            for mid, btn in self.mode_buttons.items():
+                ctx = btn.get_style_context()
+                if mid == self.mode:
+                    ctx.add_class("vixen-mode-active")
+                else:
+                    ctx.remove_class("vixen-mode-active")
+
+        def _append(self, text: str) -> None:
+            buf = self.log_view.get_buffer()
+            end = buf.get_end_iter()
+            buf.insert(end, text.rstrip() + "\n")
+            mark = buf.create_mark(None, buf.get_end_iter(), False)
+            self.log_view.scroll_mark_onscreen(mark)
+
+        def _set_mode(self, mode: str) -> None:
+            self.mode = mode
+            self.cfg["mode"] = mode
+            self._highlight_mode_buttons()
+            try:
+                save_config(self.cfg)
+            except Exception as exc:
+                self._append(f"[warning] {exc}")
+            lbl = {
+                "full_auto": "⚡ تحكم كامل (Full-Auto)" if self.ar else "⚡ Full-Auto",
+                "guarded": "🛡️ محمي (Guarded)" if self.ar else "🛡️ Guarded",
+                "read_only": "🔒 قراءة فقط (Read-Only)" if self.ar else "🔒 Read-Only",
+            }.get(mode, mode)
+            self._append(f"[mode] {lbl}")
+
+        def _quick_cmd(self, text: str) -> None:
+            self.entry.set_text(text)
+            self._submit()
+
+        def _on_stop(self, _btn) -> None:
+            def stop_worker() -> None:
+                try:
+                    res = daemon_call({"action": "kill"}, timeout=5.0)
+                    GLib.idle_add(self._append, f"[stop] {res.get('message') or res.get('error') or 'stopped'}")
+                finally:
+                    write_companion_state("idle", "")
+                    GLib.idle_add(self.progress.set_fraction, 0.0)
+
+            threading.Thread(target=stop_worker, daemon=True).start()
+
+        def _submit(self) -> None:
+            prompt = self.entry.get_text().strip()
+            if not prompt:
+                return
+            self.entry.set_text("")
+            self.progress.set_fraction(0.18)
+            self._append(f"\n> {prompt}")
+            self.confirm_bar.hide()
+            self.cfg = load_config()
+            self.mode = str(self.cfg.get("mode", self.mode))
+            write_companion_state("thinking", "عم فكّر..." if self.ar else "Thinking...")
+            with_scr = self.btn_screen.get_active()
+
+            def worker() -> None:
+                final_state = "idle"
+                final_msg = ""
+                scr_path = None
+                try:
+                    if with_scr and shutil.which("scrot"):
+                        fd, scr_path = tempfile.mkstemp(suffix=".png", prefix="vixen-fox-")
+                        os.close(fd)
+                        subprocess.run(
+                            ["scrot", "-o", scr_path],
+                            check=False,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=10,
+                        )
+                    client = GeminiClient(
+                        provider=str(self.cfg.get("provider", "offline_local")),
+                        model=str(self.cfg.get("model", "gemini-2.5-flash")),
+                        api_key=load_api_key(),
+                        local_llm_url=str(self.cfg.get("local_llm_url", "")),
+                    )
+                    GLib.idle_add(self.progress.set_fraction, 0.45)
+                    resp = client.ask(prompt, screenshot_path=scr_path)
+                    reply = str(resp.get("reply", "")).strip()
+                    if reply:
+                        GLib.idle_add(self._append, reply)
+                    actions = resp.get("actions") or []
+                    if not actions:
+                        return
+                    for act in actions:
+                        st, msg = self._exec_action(act, approved=False)
+                        final_state, final_msg = st, msg
+                except Exception as exc:
+                    final_state = "alert"
+                    final_msg = "صار خطأ" if self.ar else "Error"
+                    GLib.idle_add(self._append, f"[error] {exc}")
+                finally:
+                    if scr_path and os.path.exists(scr_path):
+                        try:
+                            os.unlink(scr_path)
+                        except OSError:
+                            pass
+                    write_companion_state(final_state, final_msg)
+                    GLib.idle_add(self.progress.set_fraction, 1.0)
+                    GLib.idle_add(self.refresh_auth_banner)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _exec_action(self, act: dict, approved: bool) -> tuple[str, str]:
+            write_companion_state("working", "عم نفّذ..." if self.ar else "Working...")
+            GLib.idle_add(self.progress.set_fraction, 0.72)
+            res = daemon_call(
+                {
+                    "action": "execute",
+                    "command": act["command"],
+                    "summary": act.get("summary", ""),
+                    "mode": self.mode,
+                    "approved": approved,
+                },
+                timeout=90.0,
+            )
+            if res.get("blocked") and res.get("needs_confirmation"):
+                self.pending_action = act
+                GLib.idle_add(
+                    self.confirm_lbl.set_text,
+                    f"{res.get('reason')}\nCMD: {act['command']}",
+                )
+                GLib.idle_add(self.confirm_bar.show)
+                return ("alert", "بانتظار موافقتك" if self.ar else "Needs Approval")
+            if res.get("snapshot_id"):
+                self.last_snapshot_id = str(res["snapshot_id"])
+                GLib.idle_add(self.rb_lbl.set_text, f"Snapshot: {self.last_snapshot_id}")
+                GLib.idle_add(self.rb_bar.show)
+            out = (res.get("stdout") or res.get("stderr") or res.get("reason") or res.get("error") or "").strip()
+            tag = res.get("code") or ("ok" if res.get("ok") else "error")
+            GLib.idle_add(self._append, f"[{tag}] {out}" if out else f"[{tag}]")
+            if res.get("ok"):
+                return ("idle", "")
+            return ("alert", "راجع النتيجة" if self.ar else "Check Output")
+
+        def _approve_pending(self) -> None:
+            act = self.pending_action
+            self.pending_action = None
+            self.confirm_bar.hide()
+            if not act:
+                return
+
+            def approve_worker() -> None:
+                st, msg = "idle", ""
+                try:
+                    st, msg = self._exec_action(act, approved=True)
+                except Exception as exc:
+                    st, msg = "alert", "صار خطأ" if self.ar else "Error"
+                    GLib.idle_add(self._append, f"[error] {exc}")
+                finally:
+                    write_companion_state(st, msg)
+                    GLib.idle_add(self.progress.set_fraction, 1.0)
+
+            threading.Thread(target=approve_worker, daemon=True).start()
+
+        def _clear_confirm(self) -> None:
+            self.pending_action = None
+            self.confirm_bar.hide()
+            write_companion_state("idle", "")
+            self._append("[cancelled]")
+
+        def _rollback(self) -> None:
+            if not self.last_snapshot_id:
+                return
+            sid = self.last_snapshot_id
+            write_companion_state("working", "تراجع Btrfs..." if self.ar else "Rolling back...")
+
+            def rb_worker() -> None:
+                try:
+                    res = daemon_call({"action": "rollback", "snapshot_id": sid}, timeout=60.0)
+                    GLib.idle_add(self._append, f"[rollback] {res}")
+                except Exception as exc:
+                    GLib.idle_add(self._append, f"[rollback error] {exc}")
+                finally:
+                    write_companion_state("idle", "")
+
+            threading.Thread(target=rb_worker, daemon=True).start()
 
     class FoxCompanion(Gtk.Window):
         def __init__(self) -> None:
@@ -147,12 +741,12 @@ def main() -> int:
             self.set_accept_focus(False)
             self.set_resizable(False)
             self.set_default_size(CANVAS_W, CANVAS_H)
+            self.get_style_context().add_class("vixen-transparent-win")
             self.stick()
 
             screen = self.get_screen()
-            visual = screen.get_rgba_visual()
-            if visual is not None and screen.is_composited():
-                self.set_visual(visual)
+            self._apply_rgba_visual(screen)
+            screen.connect("composited-changed", self._on_composited_changed)
 
             self.ar = is_ar_locale()
             self.state = "idle"
@@ -205,9 +799,66 @@ def main() -> int:
 
             self.add(self.area)
             self._restore_position(screen)
+            self.popup = FoxPopup(self)
             self.show_all()
 
+            self._start_control_server()
             GLib.timeout_add(65, self._tick)
+
+        def _apply_rgba_visual(self, screen: Gdk.Screen) -> None:
+            visual = screen.get_rgba_visual()
+            if visual is not None:
+                self.set_visual(visual)
+
+        def _on_composited_changed(self, screen: Gdk.Screen) -> None:
+            self._apply_rgba_visual(screen)
+            self.area.queue_draw()
+
+        def _start_control_server(self) -> None:
+            sock_path = control_socket_path()
+
+            def serve() -> None:
+                try:
+                    sock_path.parent.mkdir(parents=True, exist_ok=True)
+                    if sock_path.exists():
+                        sock_path.unlink()
+                    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    srv.bind(str(sock_path))
+                    os.chmod(str(sock_path), 0o600)
+                    srv.listen(4)
+                except OSError:
+                    return
+                try:
+                    while True:
+                        conn, _ = srv.accept()
+                        with conn:
+                            try:
+                                raw = conn.recv(8192).decode("utf-8").strip()
+                                req = json.loads(raw) if raw else {}
+                                if req.get("action") == "toggle":
+                                    GLib.idle_add(
+                                        lambda r=req: self.popup.toggle_popup(
+                                            with_screen=bool(r.get("with_screen")),
+                                            hardware_doctor=bool(r.get("hardware_doctor")),
+                                            file_path=r.get("file"),
+                                            initial_prompt=r.get("prompt"),
+                                        )
+                                    )
+                                conn.sendall(b'{"ok":true}\n')
+                            except Exception:
+                                try:
+                                    conn.sendall(b'{"ok":false}\n')
+                                except OSError:
+                                    pass
+                finally:
+                    try:
+                        srv.close()
+                        if sock_path.exists():
+                            sock_path.unlink()
+                    except OSError:
+                        pass
+
+            threading.Thread(target=serve, daemon=True).start()
 
         def _restore_position(self, screen: Gdk.Screen) -> None:
             sw = screen.get_width()
@@ -246,6 +897,7 @@ def main() -> int:
                 fs = _active_window_fullscreen()
                 if fs and not self.hidden_for_fs:
                     self.hidden_for_fs = True
+                    self.popup.hide()
                     self.hide()
                 elif not fs and self.hidden_for_fs:
                     self.hidden_for_fs = False
@@ -256,7 +908,7 @@ def main() -> int:
             return True
 
         def _on_draw(self, _widget, cr: cairo.Context) -> bool:
-            # Clear fully transparent
+            # Clear completely transparent every frame
             cr.save()
             cr.set_operator(cairo.OPERATOR_CLEAR)
             cr.paint()
@@ -299,9 +951,9 @@ def main() -> int:
 
             # Fox #4 sprite
             if self.pixbuf is not None:
-                pw = self.pixbuf.get_width()
-                ph = self.pixbuf.get_height()
-                Gdk.cairo_set_source_pixbuf(cr, self.pixbuf, cx - pw / 2.0, cy - ph / 2.0)
+                pw_img = self.pixbuf.get_width()
+                ph_img = self.pixbuf.get_height()
+                Gdk.cairo_set_source_pixbuf(cr, self.pixbuf, cx - pw_img / 2.0, cy - ph_img / 2.0)
                 cr.paint()
             else:
                 cr.set_source_rgba(0.945, 0.353, 0.141, 0.95)
@@ -321,7 +973,7 @@ def main() -> int:
                 cr.line_to(sx, sy + 5)
                 cr.stroke()
 
-            # Floating speech pill when hovered or active state
+            # Floating speech pill rendered with PangoCairo (proper Arabic RTL shaping!)
             pill_text = ""
             if self.state == "thinking":
                 pill_text = self.message or ("عم فكّر..." if self.ar else "Thinking...")
@@ -329,29 +981,31 @@ def main() -> int:
                 pill_text = self.message or ("عم نفّذ..." if self.ar else "Working...")
             elif self.state == "alert":
                 pill_text = self.message or ("انتبه!" if self.ar else "Alert!")
-            elif self.hover:
+            elif self.hover and not self.popup.get_visible():
                 pill_text = "اسأل Vixen AI..." if self.ar else "Ask Vixen AI..."
 
             if pill_text:
-                pill_text = pill_text[:24]
-                cr.select_font_face("IBM Plex Sans Arabic", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-                cr.set_font_size(12.0)
-                ext = cr.text_extents(pill_text)
-                pw = min(CANVAS_W - 8, max(78, ext.width + 20))
-                ph = 28
+                pill_text = pill_text[:28]
+                layout = PangoCairo.create_layout(cr)
+                layout.set_font_description(Pango.FontDescription("IBM Plex Sans Arabic Bold 10"))
+                layout.set_auto_dir(True)
+                layout.set_text(pill_text, -1)
+                tw, th = layout.get_pixel_size()
+
+                pw = min(CANVAS_W - 6, max(78, tw + 22))
+                ph = max(28, th + 10)
                 px = (CANVAS_W - pw) / 2.0
                 py = 8
-                _rounded_rect(cr, px, py, pw, ph, 14)
-                cr.set_source_rgba(0.063, 0.137, 0.243, 0.93)
+                _rounded_rect(cr, px, py, pw, ph, ph / 2.0)
+                cr.set_source_rgba(0.063, 0.137, 0.243, 0.94)
                 cr.fill_preserve()
                 cr.set_line_width(1.4)
-                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.85)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.88)
                 cr.stroke()
+
                 cr.set_source_rgba(1.0, 1.0, 1.0, 1.0)
-                tx = px + (pw - ext.width) / 2.0 - ext.x_bearing
-                ty = py + (ph - ext.height) / 2.0 - ext.y_bearing
-                cr.move_to(tx, ty)
-                cr.show_text(pill_text)
+                cr.move_to(px + (pw - tw) / 2.0, py + (ph - th) / 2.0)
+                PangoCairo.show_layout(cr, layout)
 
             return True
 
@@ -385,6 +1039,8 @@ def main() -> int:
                 self.drag_moved = True
             if self.drag_moved:
                 self.move(int(self.win_start_x + dx), int(self.win_start_y + dy))
+                if self.popup.get_visible():
+                    self.popup.reposition_near_fox()
             return True
 
         def _on_release(self, _w, event: Gdk.EventButton) -> bool:
@@ -393,7 +1049,7 @@ def main() -> int:
                 if self.drag_moved:
                     self._save_position()
                 else:
-                    subprocess.Popen(["/usr/local/bin/vixen-hud"])
+                    self.popup.toggle_popup()
                 return True
             return False
 
@@ -405,11 +1061,11 @@ def main() -> int:
                         parsed = urllib.parse.urlparse(uris[0])
                         fpath = urllib.parse.unquote(parsed.path)
                         if fpath:
-                            subprocess.Popen(["/usr/local/bin/vixen-hud", "--file", fpath])
+                            self.popup.open_popup(file_path=fpath)
                             return
                 txt = (data.get_text() or "").strip()
                 if txt:
-                    subprocess.Popen(["/usr/local/bin/vixen-hud", "--prompt", txt])
+                    self.popup.open_popup(initial_prompt=txt)
             except Exception:
                 pass
 
@@ -421,10 +1077,18 @@ def main() -> int:
                 item.connect("activate", lambda *_: cb())
                 menu.append(item)
 
-            add("اسأل Vixen AI (Super+Space)" if self.ar else "Ask Vixen AI (Super+Space)",
-                lambda: subprocess.Popen(["/usr/local/bin/vixen-hud"]))
-            add("افحص الشاشة بالذكاء (Super+A)" if self.ar else "Analyze Screen (Super+A)",
-                lambda: subprocess.Popen(["/usr/local/bin/vixen-hud", "--with-screen"]))
+            add(
+                "اسأل Vixen AI (Super+Space)" if self.ar else "Ask Vixen AI (Super+Space)",
+                lambda: self.popup.open_popup(),
+            )
+            add(
+                "افحص الشاشة بالذكاء (Super+A)" if self.ar else "Analyze Screen (Super+A)",
+                lambda: self.popup.open_popup(with_screen=True),
+            )
+            add(
+                "🔑 ربط حساب Google / Gemini" if self.ar else "🔑 Connect Google / Gemini",
+                lambda: subprocess.Popen(["/usr/local/bin/vixen-google-auth"]),
+            )
 
             menu.append(Gtk.SeparatorMenuItem())
             mode_item = Gtk.MenuItem(label="وضع الذكاء" if self.ar else "AI Mode")
@@ -435,19 +1099,27 @@ def main() -> int:
                 ("read_only", "🔒 قراءة فقط (Read-Only)" if self.ar else "🔒 Read-Only"),
             ]:
                 mi = Gtk.MenuItem(label=lbl)
-                mi.connect("activate", lambda _m, m=mid: subprocess.Popen(["/usr/local/bin/vixen-ai-ctl", "mode", m]))
+                mi.connect("activate", lambda _m, m=mid: self.popup._set_mode(m))
                 sub.append(mi)
             mode_item.set_submenu(sub)
             menu.append(mode_item)
 
-            add("📸 لقطة Btrfs فورية" if self.ar else "📸 Take Btrfs Snapshot",
-                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-snapshot", "create", "--manual", "companion"]))
-            add("🛡️ تشغيل وضع الخصوصية" if self.ar else "🛡️ Enable Privacy Mode",
-                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-privacy", "on"]))
-            add("🔄 فحص التحديثات" if self.ar else "🔄 Check Updates",
-                lambda: subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote('/usr/local/sbin/vixen-update apply; read -r -p Press_Enter')}"]))
-            add("⚙ مركز تحكم Vixen" if self.ar else "⚙ Vixen Control Center",
-                lambda: subprocess.Popen(["/usr/local/bin/vixen-control"]))
+            add(
+                "📸 لقطة Btrfs فورية" if self.ar else "📸 Take Btrfs Snapshot",
+                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-snapshot", "create", "--manual", "companion"]),
+            )
+            add(
+                "🛡️ تشغيل وضع الخصوصية" if self.ar else "🛡️ Enable Privacy Mode",
+                lambda: subprocess.Popen(["pkexec", "/usr/local/sbin/vixen-privacy", "on"]),
+            )
+            add(
+                "🔄 فحص التحديثات" if self.ar else "🔄 Check Updates",
+                lambda: subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote('/usr/local/sbin/vixen-update apply; read -r -p Press_Enter')}"]),
+            )
+            add(
+                "⚙ مركز تحكم Vixen" if self.ar else "⚙ Vixen Control Center",
+                lambda: subprocess.Popen(["/usr/local/bin/vixen-control"]),
+            )
 
             menu.append(Gtk.SeparatorMenuItem())
             add("إخفاء الثعلب" if self.ar else "Hide Fox Companion", Gtk.main_quit)
@@ -455,7 +1127,16 @@ def main() -> int:
             menu.show_all()
             menu.popup_at_pointer(event)
 
-    FoxCompanion()
+    comp = FoxCompanion()
+    if has_action:
+        GLib.idle_add(
+            lambda: comp.popup.open_popup(
+                with_screen=bool(ns.with_screen),
+                hardware_doctor=bool(ns.hardware_doctor),
+                file_path=ns.file,
+                initial_prompt=ns.prompt,
+            )
+        )
     Gtk.main()
     return 0
 

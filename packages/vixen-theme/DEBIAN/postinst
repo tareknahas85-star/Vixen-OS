@@ -10,6 +10,11 @@ case "$1" in
       cp -f /usr/share/vixen/wallpaper-v2.jpg /boot/grub/vixen-v2.jpg
       chmod 0644 /boot/grub/vixen-v2.jpg
     fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      for dir in /usr/share/icons/hicolor /usr/share/icons/Papirus-Dark; do
+        [ -d "$dir" ] && gtk-update-icon-cache -f -q "$dir" >/dev/null 2>&1 || true
+      done
+    fi
     ;;
 esac
 

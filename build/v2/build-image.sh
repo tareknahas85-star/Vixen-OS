@@ -232,11 +232,13 @@ if [ "$PROFILE" = "full" ]; then
   in_target apt-get install -y -q --no-install-recommends \
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
     papirus-icon-theme xfce4-whiskermenu-plugin \
+    xfce4-pulseaudio-plugin xfce4-power-manager-plugins \
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
     librsvg2-common mate-polkit \
-    python3-gi gir1.2-gtk-3.0 xdotool wmctrl scrot libnotify-bin dunst \
+    python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-pango-1.0 xdotool wmctrl scrot libnotify-bin dunst \
+    nodejs npm \
     network-manager-gnome blueman pavucontrol brightnessctl \
     wpasupplicant wireless-regdb iw rfkill \
     firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
@@ -258,6 +260,11 @@ if [ "$PROFILE" = "full" ]; then
       log "note: optional $opt_pkg not available in enabled sections"
     fi
   done
+
+  # Best-effort pre-install of @google/gemini-cli for out-of-the-box Google OAuth sign-in.
+  if in_target sh -c 'command -v npm >/dev/null 2>&1'; then
+    in_target npm install -g --no-audit --no-fund @google/gemini-cli || log "note: @google/gemini-cli will install on first Google sign-in"
+  fi
 
   if [ -z "$DEBUG_PUBKEY" ]; then
     # Enable UFW firewall on release builds only so debug CI SSH tests are not blocked.

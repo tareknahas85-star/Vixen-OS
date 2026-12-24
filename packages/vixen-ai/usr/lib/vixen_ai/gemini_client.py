@@ -110,6 +110,59 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
     if any(k in low for k in ("update vixen", "upgrade vixen", "حدّث vixen", "حدث vixen", "حدّث النظام", "حدث النظام")):
         return {"intent": "vixen_update_apply", "command": "/usr/local/sbin/vixen-update apply", "summary": "Update Vixen OS from GitHub"}
 
+    # Greetings & Help (instant reply, no shell command needed)
+    if any(k in low for k in ("مرحبا", "أهلا", "اهلا", "هلا", "السلام عليكم", "كيفك", "شو بتقدر", "مساعدة", "hello", "hi ", "help")) or low in {"hi", "hey"}:
+        is_ar = any("\u0600" <= ch <= "\u06ff" for ch in text)
+        return {
+            "intent": "greeting",
+            "command": "",
+            "summary": (
+                "هلا! أنا رفيقك Vixen AI. بتقدر تقلي:\n"
+                "• بطارية / مساحة / واي فاي / الساعة\n"
+                "• سطوع 50 / صوت 60 / كتم\n"
+                "• فحص العتاد / خذ لقطة / حدّث Vixen\n"
+                "• ربط غوغل (لتفعيل الذكاء الكامل من Google Gemini)"
+                if is_ar
+                else "Hey! I'm Vixen AI. Try:\n"
+                "• battery / disk space / wifi / date\n"
+                "• brightness 50 / volume 60 / mute\n"
+                "• hardware report / take snapshot / update vixen\n"
+                "• google login (to connect full Gemini AI)"
+            ),
+        }
+
+    # Battery status
+    if any(k in low for k in ("بطارية", "البطارية", "الشحن", "battery")):
+        return {
+            "intent": "battery",
+            "command": "upower -i $(upower -e | grep -m1 BAT) 2>/dev/null | grep -E 'state|percentage|time' || echo 'AC / Desktop PC'",
+            "summary": "Check battery status",
+        }
+
+    # Disk space / storage
+    if any(k in low for k in ("مساحة", "القرص", "التخزين", "disk space", "storage")):
+        return {"intent": "disk_space", "command": "df -h / /home", "summary": "Check disk space"}
+
+    # Wi-Fi / Network / IP
+    if any(k in low for k in ("واي فاي", "الشبكة", "انترنت", "الإنترنت", "wifi", "network", "ip address")):
+        return {
+            "intent": "network",
+            "command": "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev status; ip -brief addr",
+            "summary": "Check Wi-Fi & network status",
+        }
+
+    # Date / Time
+    if any(k in low for k in ("الساعة", "الوقت", "التاريخ", "what time", "date")):
+        return {"intent": "datetime", "command": "date", "summary": "Show date and time"}
+
+    # Open Firefox browser
+    if any(k in low for k in ("افتح المتصفح", "فايرفوكس", "open browser", "open firefox")):
+        return {"intent": "open_browser", "command": "firefox-esr >/dev/null 2>&1 &", "summary": "Open Firefox"}
+
+    # Google / Gemini Sign-In
+    if any(k in low for k in ("حساب غوغل", "حساب جوجل", "ربط غوغل", "ربط جوجل", "تسجيل دخول", "google login", "sign in google")):
+        return {"intent": "google_login", "command": "/usr/local/bin/vixen-google-auth >/dev/null 2>&1 &", "summary": "Open Google / Gemini Sign-In"}
+
     # Open core apps
     if any(k in low for k in ("open terminal", "افتح الترمنال", "ترمنال")):
         return {"intent": "open_terminal", "command": "xfce4-terminal", "summary": "Open terminal"}
@@ -134,6 +187,12 @@ class GeminiClient:
         # Always try fast deterministic offline intent first.
         local = parse_offline_intent(prompt)
         if local is not None and not screenshot_path:
+            if not local.get("command"):
+                return {
+                    "provider": "offline_intent",
+                    "reply": local["summary"],
+                    "actions": [],
+                }
             return {
                 "provider": "offline_intent",
                 "reply": local["summary"],
@@ -142,14 +201,28 @@ class GeminiClient:
 
         if self.provider == "gemini_api" and self.api_key:
             return self._call_gemini_api(prompt, screenshot_path, system_context)
-        if self.provider == "gemini_cli_oauth" and shutil.which("gemini"):
-            return self._call_gemini_cli(prompt, system_context)
+        if self.provider == "gemini_cli_oauth":
+            if shutil.which("gemini"):
+                return self._call_gemini_cli(prompt, system_context)
+            return {
+                "provider": "offline_fallback",
+                "reply": (
+                    "حساب Google مو مربوط بعد (gemini-cli غير مثبّت). اكبس زر «🔑 ربط حساب Google / Gemini» فوق لتسجّل دخول أو تحط مفتاح Gemini مجاني."
+                    "\n(Google account not connected yet — click '🔑 Connect Google / Gemini' above.)"
+                ),
+                "actions": [],
+            }
         if self.provider == "offline_local" and self.local_llm_url:
             return self._call_local_llm(prompt, system_context)
 
         return {
             "provider": "offline_fallback",
-            "reply": "No online AI provider configured yet. Connect Google Account or a free Gemini API key in Vixen Control Center.",
+            "reply": (
+                "أهلاً! لسا ما ربطت حساب Google أو مفتاح Gemini.\n"
+                "اكبس زر «🔑 ربط حساب Google / Gemini» فوق ليشتغل الذكاء الكامل، "
+                "وبنفس الوقت الأوامر السريعة شغالة فوراً (فحص العتاد / بطارية / مساحة / واي فاي / سطوع 50 / خذ لقطة / حدّث Vixen)."
+                "\n(Connect Google / Gemini above for full AI; built-in commands work right now!)"
+            ),
             "actions": [],
         }
 
@@ -207,18 +280,40 @@ class GeminiClient:
     def _call_gemini_cli(self, prompt: str, system_context: str) -> Dict[str, object]:
         full = f"{system_context}\n\nUser request: {prompt}".strip()
         try:
-            out = subprocess.check_output(
+            res = subprocess.run(
                 ["gemini", "-p", full, "--output-format", "json"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
                 text=True,
-                stderr=subprocess.STDOUT,
-                timeout=90,
+                timeout=45,
+                check=False,
             )
+            out = (res.stdout or res.stderr or "").strip()
+            low = out.lower()
+            if res.returncode != 0 or any(k in low for k in ("please sign in", "not logged in", "unauthorized", "authentication required", "oauth")):
+                return {
+                    "provider": "gemini_cli_oauth",
+                    "reply": (
+                        "لسا لازم تسجّل دخول بحساب Google عبر زر «🔑 ربط حساب Google / Gemini» فوق."
+                        f"\n{out[:240]}"
+                    ).strip(),
+                    "actions": [],
+                }
             try:
                 parsed = json.loads(out)
                 reply = str(parsed.get("response") or parsed.get("text") or out)
             except Exception:
-                reply = out.strip()
+                reply = out
             return {"provider": "gemini_cli_oauth", "reply": reply, "actions": []}
+        except subprocess.TimeoutExpired:
+            return {
+                "provider": "gemini_cli_oauth",
+                "reply": (
+                    "انتهت مهلة gemini-cli (غالباً مو مسجّل دخول). اكبس «🔑 ربط حساب Google / Gemini» فوق."
+                    "\n(gemini-cli timed out — click Connect Google / Gemini above.)"
+                ),
+                "actions": [],
+            }
         except Exception as exc:
             return {"provider": "gemini_cli_oauth", "reply": f"gemini-cli error: {exc}", "actions": []}
 

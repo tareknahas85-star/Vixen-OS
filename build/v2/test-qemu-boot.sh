@@ -174,9 +174,13 @@ fi
 
 if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
   [ -x /usr/local/bin/vixen-companion ]
+  [ -x /usr/local/bin/vixen-google-auth ]
   [ -s /usr/share/vixen/assets/vixen-fox-companion.png ]
   [ -s /usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css ]
-  echo "  ok    vixen-companion, Fox #4 asset, and Vixen-CyberGlass theme present"
+  python3 -c "import gi; gi.require_version('PangoCairo', '1.0'); from gi.repository import PangoCairo"
+  python3 -c "import xml.etree.ElementTree as ET; ET.parse('/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml')"
+  dpkg-query -W xfce4-pulseaudio-plugin xfce4-power-manager-plugins papirus-icon-theme >/dev/null
+  echo "  ok    vixen-companion, vixen-google-auth, PangoCairo, panel plugins, and Vixen-CyberGlass theme verified"
 fi
 
 if dpkg-query -W -f='${Status}' lightdm 2>/dev/null | grep -q "install ok installed"; then

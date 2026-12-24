@@ -243,28 +243,36 @@ class VixenHUD(Gtk.Window):
 
         def worker() -> None:
             scr_path = None
-            if with_scr:
-                fd, scr_path = tempfile.mkstemp(suffix=".png", prefix="vixen-hud-")
-                os.close(fd)
-                subprocess.run(["scrot", "-o", scr_path], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            client = GeminiClient(
-                provider=str(self.cfg.get("provider", "offline_local")),
-                model=str(self.cfg.get("model", "gemini-2.5-flash")),
-                api_key=load_api_key(),
-                local_llm_url=str(self.cfg.get("local_llm_url", "")),
-            )
-            GLib.idle_add(self.progress.set_fraction, 0.45)
-            resp = client.ask(prompt, screenshot_path=scr_path)
-            if scr_path and os.path.exists(scr_path):
-                os.unlink(scr_path)
-            GLib.idle_add(self._append, str(resp.get("reply", "")))
-            actions = resp.get("actions", [])
-            if not actions:
-                write_companion_state("idle", "")
+            final_state = "idle"
+            final_msg = ""
+            try:
+                if with_scr:
+                    fd, scr_path = tempfile.mkstemp(suffix=".png", prefix="vixen-hud-")
+                    os.close(fd)
+                    subprocess.run(["scrot", "-o", scr_path], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                client = GeminiClient(
+                    provider=str(self.cfg.get("provider", "offline_local")),
+                    model=str(self.cfg.get("model", "gemini-2.5-flash")),
+                    api_key=load_api_key(),
+                    local_llm_url=str(self.cfg.get("local_llm_url", "")),
+                )
+                GLib.idle_add(self.progress.set_fraction, 0.45)
+                resp = client.ask(prompt, screenshot_path=scr_path)
+                GLib.idle_add(self._append, str(resp.get("reply", "")))
+                actions = resp.get("actions", [])
+                if not actions:
+                    return
+                for act in actions:
+                    self._exec_action(act, approved=False)
+            except Exception as exc:
+                final_state = "alert"
+                final_msg = "صار خطأ"
+                GLib.idle_add(self._append, f"[error] {exc}")
+            finally:
+                if scr_path and os.path.exists(scr_path):
+                    os.unlink(scr_path)
+                write_companion_state(final_state, final_msg)
                 GLib.idle_add(self.progress.set_fraction, 1.0)
-                return
-            for act in actions:
-                self._exec_action(act, approved=False)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -327,8 +335,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--file", default=None, help="File dropped onto Fox companion")
     parser.add_argument("--prompt", default=None, help="Initial prompt to run")
     parser.add_argument("--tray", action="store_true", help="Placeholder tray mode (keeps idle cleanly)")
+    parser.add_argument("--standalone", action="store_true", help="Force legacy standalone HUD window")
     ns = parser.parse_args(argv)
     if ns.tray:
+        return 0
+    if not ns.standalone and os.path.exists("/usr/local/bin/vixen-companion"):
+        cmd = ["/usr/local/bin/vixen-companion", "--toggle"]
+        if ns.with_screen:
+            cmd.append("--with-screen")
+        if ns.hardware_doctor:
+            cmd.append("--hardware-doctor")
+        if ns.file:
+            cmd.extend(["--file", ns.file])
+        if ns.prompt:
+            cmd.extend(["--prompt", ns.prompt])
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return 0
     load_css()
     win = VixenHUD(
