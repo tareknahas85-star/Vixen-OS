@@ -37,8 +37,10 @@ BASE="$(basename "$IN_IMG")"
 OUT_XZ="$OUT_DIR/${BASE}.xz"
 
 echo "Compressing $IN_IMG -> $OUT_XZ"
-xz -T0 -6 -c "$IN_IMG" > "$OUT_XZ"
+xz -T0 -9 -c "$IN_IMG" > "$OUT_XZ"
 [ -s "$OUT_XZ" ] || { echo "FATAL: compressed output is empty" >&2; exit 1; }
+SIZE_BYTES="$(stat -c%s "$OUT_XZ")"
+echo "Compressed size: ${SIZE_BYTES} bytes (GitHub release limit: 2147483648 bytes)"
 
 (cd "$OUT_DIR" && sha256sum "${BASE}.xz" > SHA256SUMS)
 cat "$OUT_DIR/SHA256SUMS"

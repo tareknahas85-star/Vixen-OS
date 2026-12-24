@@ -372,7 +372,7 @@ EOF
 fi
 
 in_target apt-get clean
-rm -rf "$MNT"/var/lib/apt/lists/*
+rm -rf "$MNT"/var/lib/apt/lists/* "$MNT"/root/.npm "$MNT"/tmp/* "$MNT"/var/tmp/*
 
 # --------------------------- factory Btrfs snapshot --------------------------
 log "Creating factory clean Btrfs snapshot (0000-factory-base)"
