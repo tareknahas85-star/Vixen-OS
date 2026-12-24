@@ -1,32 +1,32 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612240826.216a3eb",
+  "version": "2.0.0~git202612240827.216a3eb",
   "commit": "216a3eb",
-  "published_at": "2026-12-24T08:26:25Z",
+  "published_at": "2026-12-24T08:27:05Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612240826.216a3eb",
-      "filename": "vixen-ai_2.0.0~git202612240826.216a3eb_all.deb",
-      "sha256": "fba5186ab80bcd045db10b42b1f8f28a09b4e9b1c4f4ff89fab1aad84f38917e",
+      "version": "2.0.0~git202612240827.216a3eb",
+      "filename": "vixen-ai_2.0.0~git202612240827.216a3eb_all.deb",
+      "sha256": "7af44cbc5c735b7254db5feed4ec0830d2abe8fe14416df416db9d9727885ef4",
       "size": 94404
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612240826.216a3eb",
-      "filename": "vixen-apps_2.0.0~git202612240826.216a3eb_all.deb",
-      "sha256": "3622fa21ef3fb6dd5f6458605305123a5887488d3eec9fec438455de2a24f764",
+      "version": "2.0.0~git202612240827.216a3eb",
+      "filename": "vixen-apps_2.0.0~git202612240827.216a3eb_all.deb",
+      "sha256": "325f2426397b9a641ae957f67a3b2205fb4e3210b8891ef27afa089cbf19a388",
       "size": 35876
     },
     "vixen-core": {
-      "version": "2.0.0~git202612240826.216a3eb",
-      "filename": "vixen-core_2.0.0~git202612240826.216a3eb_all.deb",
-      "sha256": "bce779927f452ec50dcbe0ff321cafa97c195c35a0076125c90bc8d8502239a9",
-      "size": 36292
+      "version": "2.0.0~git202612240827.216a3eb",
+      "filename": "vixen-core_2.0.0~git202612240827.216a3eb_all.deb",
+      "sha256": "215e9c3ccdcc8ed9dd4b62ecff8acaf4b0c6f8731316fdb59d3815e6af778bf2",
+      "size": 36294
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612240826.216a3eb",
-      "filename": "vixen-theme_2.0.0~git202612240826.216a3eb_all.deb",
-      "sha256": "029e6dd24533494f7e2f652adc5b012942f143992cf24c07ddc950fb808b4a80",
-      "size": 428012
+      "version": "2.0.0~git202612240827.216a3eb",
+      "filename": "vixen-theme_2.0.0~git202612240827.216a3eb_all.deb",
+      "sha256": "9f3fdd7f7cb9a3df6eb4b98bf505f839d8f7dcc34d1aae78f3f995fa6c82db52",
+      "size": 428014
     }
   }
 }
