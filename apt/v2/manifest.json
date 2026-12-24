@@ -1,32 +1,32 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612231804.050ac7a",
-  "commit": "050ac7a",
-  "published_at": "2026-12-23T18:04:49Z",
+  "version": "2.0.0~git202612240826.216a3eb",
+  "commit": "216a3eb",
+  "published_at": "2026-12-24T08:26:25Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612231804.050ac7a",
-      "filename": "vixen-ai_2.0.0~git202612231804.050ac7a_all.deb",
-      "sha256": "ff451e2bf73d84c5eaf9497597bf3bad469d013c3280d89d2f16c67117119ef7",
-      "size": 63084
+      "version": "2.0.0~git202612240826.216a3eb",
+      "filename": "vixen-ai_2.0.0~git202612240826.216a3eb_all.deb",
+      "sha256": "fba5186ab80bcd045db10b42b1f8f28a09b4e9b1c4f4ff89fab1aad84f38917e",
+      "size": 94404
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612231804.050ac7a",
-      "filename": "vixen-apps_2.0.0~git202612231804.050ac7a_all.deb",
-      "sha256": "40ec13ea3ef353000f16c0a3ce6833a826cd7f7e5f1b532c52193db22681f4fd",
-      "size": 35882
+      "version": "2.0.0~git202612240826.216a3eb",
+      "filename": "vixen-apps_2.0.0~git202612240826.216a3eb_all.deb",
+      "sha256": "3622fa21ef3fb6dd5f6458605305123a5887488d3eec9fec438455de2a24f764",
+      "size": 35876
     },
     "vixen-core": {
-      "version": "2.0.0~git202612231804.050ac7a",
-      "filename": "vixen-core_2.0.0~git202612231804.050ac7a_all.deb",
-      "sha256": "871abc3bdbec7c8b80ae3bc34a16da33935c813bd9bc646297c04b7226156fbe",
-      "size": 36286
+      "version": "2.0.0~git202612240826.216a3eb",
+      "filename": "vixen-core_2.0.0~git202612240826.216a3eb_all.deb",
+      "sha256": "bce779927f452ec50dcbe0ff321cafa97c195c35a0076125c90bc8d8502239a9",
+      "size": 36292
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612231804.050ac7a",
-      "filename": "vixen-theme_2.0.0~git202612231804.050ac7a_all.deb",
-      "sha256": "9a6517e7fc8a2cacc3cd6c213f4fe9c9484e649bc28c9243472e90a7bf30916b",
-      "size": 426208
+      "version": "2.0.0~git202612240826.216a3eb",
+      "filename": "vixen-theme_2.0.0~git202612240826.216a3eb_all.deb",
+      "sha256": "029e6dd24533494f7e2f652adc5b012942f143992cf24c07ddc950fb808b4a80",
+      "size": 428012
     }
   }
 }
