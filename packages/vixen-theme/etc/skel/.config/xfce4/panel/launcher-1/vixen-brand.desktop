@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vixen Apps
+Name[ar]=تطبيقات Vixen
+Icon=vixen-os
+Exec=/usr/local/bin/vixen-app-drawer
+Categories=Utility;

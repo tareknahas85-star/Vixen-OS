@@ -16,6 +16,8 @@ except ImportError:  # Windows unit tests
     pwd = None  # type: ignore[assignment]
 import json
 import os
+import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -31,30 +33,63 @@ from vixen_ai.security import AuditLog, evaluate_execution_policy  # noqa: E402
 
 SOCKET_PATH = "/run/vixen-execd.sock"
 
+_DESKTOP_USER_HINTS = (
+    "xfconf-query",
+    "pactl",
+    "wpctl",
+    "xrandr",
+    "google-chrome",
+    "firefox",
+    "thunar",
+    "protonvpn",
+    "xfce4-",
+    "vixen-control",
+    "vixen-avatar-picker",
+    "vixen-google-auth",
+    "vixen-app-drawer",
+    "vixen-lock",
+    "vixen-theme-apply",
+    "gsettings",
+    "xdg-open",
+)
 
-def _peer_authorized(conn: socket.socket) -> bool:
-    """Allow root or members of sudo / vixen-ai groups."""
+
+def _should_run_as_user(command: str, as_user: bool = False) -> bool:
+    """Return True if a command controls the logged-in desktop session/GUI apps."""
+    if as_user:
+        return True
+    low = (command or "").lower()
+    return any(tok in low for tok in _DESKTOP_USER_HINTS)
+
+
+def _peer_user(conn: socket.socket) -> Optional[str]:
+    """Return username of SO_PEERCRED peer if authorized, else None."""
     if grp is None or pwd is None:
-        return False
+        return None
     try:
         creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         _pid, uid, gid = struct.unpack("3i", creds)
     except Exception:
-        return False
-    if uid == 0:
-        return True
+        return None
     try:
         user = pwd.getpwuid(uid).pw_name
     except KeyError:
-        return False
+        return None
+    if uid == 0:
+        return user
     for gname in ("sudo", "vixen-ai"):
         try:
             g = grp.getgrnam(gname)
             if gid == g.gr_gid or user in g.gr_mem:
-                return True
+                return user
         except KeyError:
             pass
-    return False
+    return None
+
+
+def _peer_authorized(conn: socket.socket) -> bool:
+    """Allow root or members of sudo / vixen-ai groups."""
+    return _peer_user(conn) is not None
 
 
 class ExecDaemonHandler:
@@ -91,11 +126,35 @@ class ExecDaemonHandler:
         except Exception:
             return None
 
-    def _default_runner(self, command: str) -> Dict[str, object]:
+    def _default_runner(
+        self,
+        command: str,
+        peer_user: Optional[str] = None,
+        user_env: Optional[Dict[str, str]] = None,
+        as_user: bool = False,
+    ) -> Dict[str, object]:
+        use_user = (
+            _should_run_as_user(command, as_user=as_user)
+            and peer_user is not None
+            and peer_user != "root"
+            and shutil.which("runuser") is not None
+        )
+        if use_user:
+            allowed_keys = ("DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "LANG")
+            env_assignments = []
+            for k in allowed_keys:
+                val = (user_env or {}).get(k)
+                if val:
+                    env_assignments.append(f"{k}={shlex.quote(str(val))}")
+            env_prefix = ("env " + " ".join(env_assignments) + " ") if env_assignments else ""
+            wrapped = f"runuser -u {shlex.quote(peer_user)} -- {env_prefix}bash -c {shlex.quote(command)}"
+        else:
+            wrapped = command
+
         kwargs = {"shell": True, "text": True, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
         if hasattr(os, "setsid"):
             kwargs["preexec_fn"] = os.setsid
-        proc = subprocess.Popen(command, **kwargs)  # type: ignore[call-overload]
+        proc = subprocess.Popen(wrapped, **kwargs)  # type: ignore[call-overload]
         with self._lock:
             self._active_proc = proc
         try:
@@ -122,7 +181,7 @@ class ExecDaemonHandler:
         except Exception as exc:
             return {"ok": False, "killed": False, "message": str(exc)}
 
-    def handle_request(self, req: Dict[str, object]) -> Dict[str, object]:
+    def handle_request(self, req: Dict[str, object], peer_user: Optional[str] = None) -> Dict[str, object]:
         action = str(req.get("action", "status"))
         if action == "status":
             cfg = load_config()
@@ -182,7 +241,18 @@ class ExecDaemonHandler:
             if decision.get("needs_snapshot") and cfg.get("auto_snapshot", True):
                 snapshot_id = self.snapshot_fn(summary)
 
-            run_res = self.runner_fn(command)
+            as_user = bool(req.get("as_user", False))
+            raw_env = req.get("user_env")
+            user_env = raw_env if isinstance(raw_env, dict) else None
+            if self.runner_fn is self._default_runner:
+                run_res = self._default_runner(
+                    command,
+                    peer_user=peer_user,
+                    user_env={str(k): str(v) for k, v in (user_env or {}).items()},
+                    as_user=as_user,
+                )
+            else:
+                run_res = self.runner_fn(command)
             self.audit.append({
                 "task_id": task_id,
                 "mode": mode,
@@ -224,7 +294,8 @@ def serve(socket_path: str = SOCKET_PATH) -> int:
 
     def _handle_conn(conn: socket.socket) -> None:
         with conn:
-            if not _peer_authorized(conn):
+            p_user = _peer_user(conn)
+            if p_user is None:
                 conn.sendall(json.dumps({"ok": False, "error": "unauthorized peer"}).encode("utf-8") + b"\n")
                 return
             buf = b""
@@ -237,7 +308,7 @@ def serve(socket_path: str = SOCKET_PATH) -> int:
                     break
             try:
                 req = json.loads(buf.decode("utf-8").strip())
-                resp = handler.handle_request(req)
+                resp = handler.handle_request(req, peer_user=p_user)
             except Exception as exc:
                 resp = {"ok": False, "error": str(exc)}
             conn.sendall(json.dumps(resp).encode("utf-8") + b"\n")

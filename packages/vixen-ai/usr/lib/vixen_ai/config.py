@@ -15,7 +15,7 @@ VAULT_SECRET_PATH = Path("/mnt/vixen-vault/.vixen-secrets/gemini.json")
 USER_SECRET_PATH = Path.home() / ".config" / "vixen-ai" / "secrets.json"
 
 DEFAULT_CONFIG: Dict[str, object] = {
-    "mode": "guarded",
+    "mode": "full_auto",
     "provider": "offline_local",
     "model": "gemini-2.5-flash",
     "auto_snapshot": True,
@@ -59,24 +59,43 @@ def load_api_key() -> str:
     if env_key:
         return env_key
     for p in (VAULT_SECRET_PATH, USER_SECRET_PATH):
-        if p.is_file():
-            try:
+        try:
+            if p.is_file():
                 data = json.loads(p.read_text(encoding="utf-8"))
                 key = str(data.get("api_key", "")).strip()
                 if key:
                     return key
-            except Exception:
-                pass
+        except OSError:
+            continue
+        except Exception:
+            continue
     return ""
 
 
 def save_api_key(api_key: str, prefer_vault: bool = True) -> Path:
-    vault_dir = VAULT_SECRET_PATH.parent
-    target = VAULT_SECRET_PATH if (prefer_vault and vault_dir.parent.is_dir()) else USER_SECRET_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({"api_key": api_key.strip()}) + "\n", encoding="utf-8")
-    try:
-        os.chmod(target, 0o600)
-    except OSError:
-        pass
-    return target
+    payload = json.dumps({"api_key": api_key.strip()}) + "\n"
+    candidates: list[Path] = []
+    if prefer_vault:
+        try:
+            if VAULT_SECRET_PATH.parent.parent.is_dir():
+                candidates.append(VAULT_SECRET_PATH)
+        except OSError:
+            pass
+    candidates.append(USER_SECRET_PATH)
+
+    last_err: Exception | None = None
+    for target in candidates:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(payload, encoding="utf-8")
+            try:
+                os.chmod(target, 0o600)
+            except OSError:
+                pass
+            return target
+        except OSError as exc:
+            last_err = exc
+            continue
+    if last_err is not None:
+        raise last_err
+    return USER_SECRET_PATH

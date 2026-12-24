@@ -1,0 +1,26 @@
+/* XPM */
+static char *stick_toggled_inactive[] = {
+"20 20 2 1",
+"  c None",
+"g c #6E86A6",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"        gggg        ",
+"       gg  gg       ",
+"      g      g      ",
+"     gg      gg     ",
+"     g   gg   g     ",
+"     g   gg   g     ",
+"     gg      gg     ",
+"      g      g      ",
+"       gg  gg       ",
+"        gggg        ",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"                    "
+};

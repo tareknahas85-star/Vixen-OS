@@ -13,12 +13,16 @@ from typing import Dict, List, Optional
 TOOL_DECLARATIONS: List[Dict[str, object]] = [
     {
         "name": "run_shell",
-        "description": "Execute a system shell command on Vixen OS through the audited vixen-execd daemon.",
+        "description": "Execute a system or desktop shell command on Vixen OS through the audited vixen-execd daemon.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "command": {"type": "STRING", "description": "Shell command to run"},
-                "summary": {"type": "STRING", "description": "Short explanation shown in the HUD timeline"},
+                "summary": {"type": "STRING", "description": "Short explanation shown in the popup"},
+                "as_user": {
+                    "type": "BOOLEAN",
+                    "description": "Set true for desktop/GUI/XFCE commands (xfconf-query, pactl, xrandr, chrome, protonvpn-app, etc.)",
+                },
             },
             "required": ["command", "summary"],
         },
@@ -155,9 +159,19 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
     if any(k in low for k in ("الساعة", "الوقت", "التاريخ", "what time", "date")):
         return {"intent": "datetime", "command": "date", "summary": "Show date and time"}
 
-    # Open Firefox browser
+    # Open Chrome / Firefox / Proton VPN / Avatar / App Drawer / Settings
+    if any(k in low for k in ("افتح كروم", "كروم", "open chrome", "google chrome")):
+        return {"intent": "open_chrome", "command": "google-chrome-stable >/dev/null 2>&1 &", "summary": "Open Google Chrome", "as_user": "1"}
+    if any(k in low for k in ("بروتون", "proton vpn", "افتح vpn", "open vpn")) or low == "vpn":
+        return {"intent": "open_protonvpn", "command": "protonvpn-app >/dev/null 2>&1 &", "summary": "Open Proton VPN", "as_user": "1"}
+    if any(k in low for k in ("تغيير الصورة", "صورة الملف", "صورتي", "change avatar", "profile picture")):
+        return {"intent": "avatar_picker", "command": "/usr/local/bin/vixen-avatar-picker >/dev/null 2>&1 &", "summary": "Open Fox Avatar Studio", "as_user": "1"}
+    if any(k in low for k in ("درج البرامج", "كل البرامج", "التطبيقات", "app drawer", "all apps")):
+        return {"intent": "app_drawer", "command": "/usr/local/bin/vixen-app-drawer >/dev/null 2>&1 &", "summary": "Open App Drawer", "as_user": "1"}
+    if any(k in low for k in ("اعدادات النظام", "إعدادات النظام", "system settings")):
+        return {"intent": "system_settings", "command": "xfce4-settings-manager >/dev/null 2>&1 &", "summary": "Open System Settings", "as_user": "1"}
     if any(k in low for k in ("افتح المتصفح", "فايرفوكس", "open browser", "open firefox")):
-        return {"intent": "open_browser", "command": "firefox-esr >/dev/null 2>&1 &", "summary": "Open Firefox"}
+        return {"intent": "open_browser", "command": "firefox-esr >/dev/null 2>&1 &", "summary": "Open Firefox", "as_user": "1"}
 
     # Google / Gemini Sign-In
     if any(k in low for k in ("حساب غوغل", "حساب جوجل", "ربط غوغل", "ربط جوجل", "تسجيل دخول", "google login", "sign in google")):
@@ -172,6 +186,52 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
         return {"intent": "open_control", "command": "/usr/local/bin/vixen-control", "summary": "Open Vixen Control Center"}
 
     return None
+
+
+def extract_cli_actions(raw_text: str) -> tuple[str, List[Dict[str, object]]]:
+    """Parse structured JSON {"reply": "...", "actions": [...]} from gemini-cli output."""
+    text = (raw_text or "").strip()
+    if not text:
+        return ("", [])
+
+    candidates: List[str] = [text]
+    m_fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if m_fence:
+        candidates.insert(0, m_fence.group(1))
+    else:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            candidates.append(text[start : end + 1])
+
+    for cand in candidates:
+        try:
+            obj = json.loads(cand)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        # Handle gemini-cli envelope {"response": "..."} recursively once
+        if "response" in obj and isinstance(obj["response"], str) and "actions" not in obj:
+            inner = obj["response"].strip()
+            if inner != text:
+                return extract_cli_actions(inner)
+            return (inner, [])
+        reply = str(obj.get("reply") or obj.get("text") or "").strip()
+        raw_actions = obj.get("actions")
+        actions: List[Dict[str, object]] = []
+        if isinstance(raw_actions, list):
+            for item in raw_actions:
+                if isinstance(item, dict) and item.get("command"):
+                    actions.append({
+                        "tool": "run_shell",
+                        "command": str(item["command"]),
+                        "summary": str(item.get("summary") or item["command"]),
+                        "as_user": bool(item.get("as_user", False)),
+                    })
+        if reply or actions:
+            return (reply, actions)
+    return (text, [])
 
 
 class GeminiClient:
@@ -196,7 +256,12 @@ class GeminiClient:
             return {
                 "provider": "offline_intent",
                 "reply": local["summary"],
-                "actions": [{"tool": "run_shell", "command": local["command"], "summary": local["summary"]}],
+                "actions": [{
+                    "tool": "run_shell",
+                    "command": local["command"],
+                    "summary": local["summary"],
+                    "as_user": bool(local.get("as_user")),
+                }],
             }
 
         if self.provider == "gemini_api" and self.api_key:
@@ -237,7 +302,13 @@ class GeminiClient:
                 pass
 
         sys_text = (
-            "You are Vixen AI, the system assistant for Vixen OS v2 (Debian 13 + Btrfs + XFCE). "
+            "You are Vixen AI, the full-control system & desktop assistant for Vixen OS v2 (Debian 13 + Btrfs + XFCE 4.20). "
+            "You can change ANY system or desktop setting using run_shell: "
+            "XFCE settings/theme/panels/fonts/DPI via xfconf-query (set as_user=true), "
+            "display via xrandr (as_user=true), audio via pactl (as_user=true), brightness via brightnessctl, "
+            "Wi-Fi/network via nmcli, packages via apt-get install -y, snapshots via /usr/local/sbin/vixen-snapshot, "
+            "updates via /usr/local/sbin/vixen-update, privacy via /usr/local/sbin/vixen-privacy, "
+            "and apps like google-chrome-stable, protonvpn-app, thunar, vixen-control, vixen-avatar-picker, vixen-app-drawer (as_user=true). "
             "Reply concisely in the user's language (Levantine Shami Arabic if asked in Arabic). "
             "Never run apt autoremove --purge and never modify host internal disks or UEFI NVRAM. "
             + system_context
@@ -274,11 +345,19 @@ class GeminiClient:
                             "tool": "run_shell",
                             "command": str(args["command"]),
                             "summary": str(args.get("summary") or args["command"]),
+                            "as_user": bool(args.get("as_user", False)),
                         })
         return {"provider": "gemini_api", "reply": "\n".join(texts).strip(), "actions": actions}
 
     def _call_gemini_cli(self, prompt: str, system_context: str) -> Dict[str, object]:
-        full = f"{system_context}\n\nUser request: {prompt}".strip()
+        instr = (
+            "You are Vixen AI with full control over Vixen OS (Debian 13 + XFCE 4.20). "
+            "Respond ONLY with valid JSON: "
+            '{"reply":"short answer in user language","actions":[{"command":"shell cmd","summary":"brief","as_user":false}]}. '
+            "Set as_user=true for GUI/XFCE commands (xfconf-query, pactl, xrandr, google-chrome-stable, protonvpn-app, vixen-avatar-picker, vixen-app-drawer). "
+            "Never run apt autoremove --purge or touch host disks."
+        )
+        full = f"{instr}\n{system_context}\n\nUser request: {prompt}".strip()
         try:
             res = subprocess.run(
                 ["gemini", "-p", full, "--output-format", "json"],
@@ -299,12 +378,8 @@ class GeminiClient:
                     ).strip(),
                     "actions": [],
                 }
-            try:
-                parsed = json.loads(out)
-                reply = str(parsed.get("response") or parsed.get("text") or out)
-            except Exception:
-                reply = out
-            return {"provider": "gemini_cli_oauth", "reply": reply, "actions": []}
+            reply, actions = extract_cli_actions(out)
+            return {"provider": "gemini_cli_oauth", "reply": reply, "actions": actions}
         except subprocess.TimeoutExpired:
             return {
                 "provider": "gemini_cli_oauth",

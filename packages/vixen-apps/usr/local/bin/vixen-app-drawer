@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.1.2 — Sleek Cyber-Glass App Drawer (replaces Whisker Start menu)."""
+from __future__ import annotations
+
+import configparser
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+FIELD_CODE_RE = re.compile(r"\s+%[a-zA-Z]")
+
+DEFAULT_DESKTOP_DIRS = (
+    Path("/usr/share/applications"),
+    Path("/usr/local/share/applications"),
+    Path.home() / ".local" / "share" / "applications",
+)
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def _clean_exec(raw: str) -> str:
+    return FIELD_CODE_RE.sub("", raw or "").strip()
+
+
+def _map_category(categories: str, name: str, app_id: str) -> str:
+    low = f"{name} {app_id}".lower()
+    if "vixen" in low:
+        return "vixen"
+    cats = {c.strip().lower() for c in categories.split(";") if c.strip()}
+    if cats & {"network", "webbrowser", "email", "instantmessaging", "chat"}:
+        return "internet"
+    if cats & {"system", "settings", "monitor", "packagemanager", "security"}:
+        return "system"
+    if cats & {"audiovideo", "audio", "video", "music", "graphics", "photography"}:
+        return "media"
+    return "utilities"
+
+
+def discover_desktop_apps(dirs: tuple[Path, ...] | list[Path] | None = None, ar: bool = False) -> list[dict[str, str]]:
+    """Parse .desktop files into deduplicated app entries."""
+    search_dirs = dirs if dirs is not None else DEFAULT_DESKTOP_DIRS
+    seen: dict[str, dict[str, str]] = {}
+
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.desktop")):
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                cp.read(f, encoding="utf-8")
+            except Exception:
+                continue
+            if not cp.has_section("Desktop Entry"):
+                continue
+            sec = cp["Desktop Entry"]
+            if sec.get("Type", "").strip() != "Application":
+                continue
+            if sec.get("NoDisplay", "").strip().lower() == "true":
+                continue
+            if sec.get("Hidden", "").strip().lower() == "true":
+                continue
+
+            exec_cmd = _clean_exec(sec.get("Exec", ""))
+            if not exec_cmd:
+                continue
+            name_en = sec.get("Name", "").strip()
+            name_ar = sec.get("Name[ar]", "").strip()
+            display_name = (name_ar if (ar and name_ar) else name_en) or f.stem
+            if not display_name:
+                continue
+            key = (name_en or display_name).lower()
+            cats = sec.get("Categories", "")
+            seen[key] = {
+                "id": f.stem,
+                "name": display_name,
+                "search": f"{name_en} {name_ar} {f.stem} {sec.get('Comment', '')} {cats}".lower(),
+                "icon": sec.get("Icon", "application-x-executable").strip(),
+                "exec": exec_cmd,
+                "category": _map_category(cats, name_en, f.stem),
+            }
+
+    pinned_order = [
+        "google-chrome",
+        "protonvpn-app",
+        "vixen-control",
+        "vixen-avatar-picker",
+        "vixen-google-auth",
+        "thunar",
+        "xfce4-terminal",
+        "firefox-esr",
+    ]
+    rank = {aid: i for i, aid in enumerate(pinned_order)}
+    apps = list(seen.values())
+    apps.sort(key=lambda a: (0 if a["id"] in rank else 1, rank.get(a["id"], 999), a["name"].lower()))
+    return apps
+
+
+def _launch_app(exec_cmd: str) -> None:
+    try:
+        parts = shlex.split(exec_cmd)
+        if not parts:
+            return
+        subprocess.Popen(parts, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception:
+        try:
+            subprocess.Popen(["sh", "-c", exec_cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:
+            pass
+
+
+def _run_gui() -> int:
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk  # noqa: PLC0415
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        if os.path.exists(CSS_PATH):
+            try:
+                p = Gtk.CssProvider()
+                p.load_from_path(CSS_PATH)
+                Gtk.StyleContext.add_provider_for_screen(screen, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            except Exception:
+                pass
+        try:
+            inline = Gtk.CssProvider()
+            inline.load_from_data(
+                b"""
+                window.vixen-drawer {
+                    background-color: rgba(11, 25, 44, 0.96);
+                    border: 1.5px solid rgba(0, 180, 216, 0.70);
+                    border-radius: 20px;
+                }
+                .vixen-app-tile {
+                    background-color: rgba(16, 35, 62, 0.55);
+                    border: 1px solid rgba(38, 70, 115, 0.45);
+                    border-radius: 14px;
+                    padding: 12px 8px;
+                }
+                .vixen-app-tile:hover {
+                    background-color: rgba(0, 180, 216, 0.20);
+                    border-color: rgba(0, 180, 216, 0.85);
+                }
+                .vixen-cat-active {
+                    background-color: #F15A24;
+                    border-color: #F15A24;
+                    color: #FFFFFF;
+                }
+                """
+            )
+            Gtk.StyleContext.add_provider_for_screen(screen, inline, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        except Exception:
+            pass
+
+    class AppDrawer(Gtk.Window):
+        def __init__(self) -> None:
+            self.ar = is_ar_locale()
+            super().__init__(title="Vixen Applications" if not self.ar else "تطبيقات Vixen")
+            self.set_wmclass("Vixen-app-drawer", "Vixen-app-drawer")
+            self.set_decorated(False)
+            self.set_default_size(860, 560)
+            self.set_position(Gtk.WindowPosition.CENTER)
+            self.set_keep_above(True)
+            self.set_skip_taskbar_hint(True)
+            self.set_skip_pager_hint(True)
+            self.get_style_context().add_class("vixen-drawer")
+            if self.ar:
+                self.set_default_direction(Gtk.TextDirection.RTL)
+            vis = self.get_screen().get_rgba_visual()
+            if vis is not None:
+                self.set_visual(vis)
+
+            self.apps = discover_desktop_apps(ar=self.ar)
+            self.active_cat = "all"
+            self.cat_buttons: dict[str, Gtk.Button] = {}
+
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            root.set_border_width(20)
+            self.add(root)
+
+            # Header: search + close
+            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            self.search = Gtk.Entry()
+            self.search.set_placeholder_text(
+                "ابحث عن أي برنامج..." if self.ar else "Search applications..."
+            )
+            self.search.connect("changed", lambda *_: self._refresh_grid())
+            self.search.connect("activate", self._on_search_enter)
+            btn_close = Gtk.Button(label="✕")
+            btn_close.connect("clicked", lambda *_: Gtk.main_quit())
+            top.pack_start(self.search, True, True, 0)
+            top.pack_end(btn_close, False, False, 0)
+            root.pack_start(top, False, False, 0)
+
+            # Category filter pills
+            cat_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            cat_defs = [
+                ("all", "الكل" if self.ar else "All"),
+                ("vixen", "Vixen"),
+                ("internet", "الإنترنت" if self.ar else "Internet"),
+                ("system", "النظام" if self.ar else "System"),
+                ("media", "الوسائط" if self.ar else "Media"),
+                ("utilities", "الأدوات" if self.ar else "Utilities"),
+            ]
+            for cid, clbl in cat_defs:
+                cb = Gtk.Button(label=clbl)
+                cb.get_style_context().add_class("vixen-badge")
+                cb.connect("clicked", lambda _b, c=cid: self._set_category(c))
+                cat_row.pack_start(cb, False, False, 0)
+                self.cat_buttons[cid] = cb
+            root.pack_start(cat_row, False, False, 0)
+
+            # Scrollable FlowBox grid
+            scroller = Gtk.ScrolledWindow()
+            scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            self.flow = Gtk.FlowBox()
+            self.flow.set_valign(Gtk.Align.START)
+            self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            self.flow.set_max_children_per_line(6)
+            self.flow.set_min_children_per_line(4)
+            self.flow.set_column_spacing(12)
+            self.flow.set_row_spacing(12)
+            self.flow.set_homogeneous(True)
+            scroller.add(self.flow)
+            root.pack_start(scroller, True, True, 0)
+
+            self.connect("key-press-event", self._on_key)
+            self.connect("destroy", Gtk.main_quit)
+            self._set_category("all")
+            self.show_all()
+            self.search.grab_focus()
+
+        def _on_key(self, _w, event) -> bool:
+            if event.keyval == Gdk.KEY_Escape:
+                Gtk.main_quit()
+                return True
+            return False
+
+        def _set_category(self, cid: str) -> None:
+            self.active_cat = cid
+            for k, btn in self.cat_buttons.items():
+                ctx = btn.get_style_context()
+                if k == cid:
+                    ctx.add_class("vixen-cat-active")
+                else:
+                    ctx.remove_class("vixen-cat-active")
+            self._refresh_grid()
+
+        def _filtered(self) -> list[dict[str, str]]:
+            q = self.search.get_text().strip().lower()
+            out = []
+            for a in self.apps:
+                if self.active_cat != "all" and a["category"] != self.active_cat:
+                    continue
+                if q and q not in a["search"]:
+                    continue
+                out.append(a)
+            return out
+
+        def _on_search_enter(self, _entry) -> None:
+            matches = self._filtered()
+            if matches:
+                _launch_app(matches[0]["exec"])
+                Gtk.main_quit()
+
+        def _refresh_grid(self) -> None:
+            for child in self.flow.get_children():
+                self.flow.remove(child)
+
+            icon_theme = Gtk.IconTheme.get_default()
+            for app in self._filtered():
+                btn = Gtk.Button()
+                btn.get_style_context().add_class("vixen-app-tile")
+                btn.set_relief(Gtk.ReliefStyle.NONE)
+                vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                vbox.set_size_request(108, 92)
+
+                icon_name = app["icon"] or "application-x-executable"
+                img = Gtk.Image()
+                if os.path.isabs(icon_name) and os.path.isfile(icon_name):
+                    try:
+                        from gi.repository import GdkPixbuf  # noqa: PLC0415
+
+                        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, 48, 48, True)
+                        img.set_from_pixbuf(pb)
+                    except Exception:
+                        img.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+                elif icon_theme.has_icon(icon_name):
+                    img.set_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
+                else:
+                    img.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+                img.set_pixel_size(48)
+
+                lbl = Gtk.Label(label=app["name"])
+                lbl.set_line_wrap(True)
+                lbl.set_max_width_chars(14)
+                lbl.set_justify(Gtk.Justification.CENTER)
+                lbl.get_style_context().add_class("vixen-caption")
+
+                vbox.pack_start(img, False, False, 0)
+                vbox.pack_start(lbl, False, False, 0)
+                btn.add(vbox)
+                btn.connect("clicked", lambda _b, cmd=app["exec"]: (_launch_app(cmd), Gtk.main_quit()))
+                self.flow.add(btn)
+            self.flow.show_all()
+
+    AppDrawer()
+    Gtk.main()
+    return 0
+
+
+def main() -> int:
+    return _run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

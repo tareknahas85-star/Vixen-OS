@@ -16,7 +16,8 @@ sys.path.insert(0, str(REPO_ROOT / "packages" / "vixen-ai" / "usr" / "lib"))
 
 from vixen_apps.i18n import MESSAGES, detect_lang, is_rtl, tr  # noqa: E402
 from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
-from vixen_ai.gemini_client import parse_offline_intent  # noqa: E402
+from vixen_ai.gemini_client import extract_cli_actions, parse_offline_intent  # noqa: E402
+from vixen_ai import config as ai_config  # noqa: E402
 from vixen_ai.security import (  # noqa: E402
     AuditLog,
     PromptTaintTracker,
@@ -39,6 +40,8 @@ def load_script(name: str, rel_path: str):
 execd = load_script("vixen_execd", "packages/vixen-ai/usr/local/sbin/vixen-execd")
 companion = load_script("vixen_companion", "packages/vixen-ai/usr/local/bin/vixen-companion")
 google_auth = load_script("vixen_google_auth", "packages/vixen-ai/usr/local/bin/vixen-google-auth")
+app_drawer = load_script("vixen_app_drawer", "packages/vixen-apps/usr/local/bin/vixen-app-drawer")
+avatar_picker = load_script("vixen_avatar_picker", "packages/vixen-apps/usr/local/bin/vixen-avatar-picker")
 
 
 class TestI18nAndKits(unittest.TestCase):
@@ -157,7 +160,25 @@ class TestOfflineIntents(unittest.TestCase):
         self.assertEqual(parse_offline_intent("واي فاي")["intent"], "network")
         self.assertEqual(parse_offline_intent("ربط غوغل")["intent"], "google_login")
         self.assertEqual(parse_offline_intent("google login")["intent"], "google_login")
+        self.assertEqual(parse_offline_intent("افتح كروم")["intent"], "open_chrome")
+        self.assertEqual(parse_offline_intent("proton vpn")["intent"], "open_protonvpn")
+        self.assertEqual(parse_offline_intent("تغيير الصورة")["intent"], "avatar_picker")
+        self.assertEqual(parse_offline_intent("درج البرامج")["intent"], "app_drawer")
         self.assertIsNone(parse_offline_intent("explain quantum physics"))
+
+    def test_extract_cli_actions_parses_json_and_fences(self):
+        raw = '```json\n{"reply":"Done","actions":[{"command":"xfconf-query -l","summary":"list xfconf","as_user":true}]}\n```'
+        reply, actions = extract_cli_actions(raw)
+        self.assertEqual(reply, "Done")
+        self.assertEqual(len(actions), 1)
+        self.assertTrue(actions[0]["as_user"])
+        self.assertEqual(actions[0]["command"], "xfconf-query -l")
+
+        # Handle gemini-cli response envelope wrapping JSON
+        env = json.dumps({"response": raw})
+        reply2, actions2 = extract_cli_actions(env)
+        self.assertEqual(reply2, "Done")
+        self.assertEqual(len(actions2), 1)
 
 
 class TestExecDaemonHandler(unittest.TestCase):
@@ -193,6 +214,8 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
             REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-theme-apply",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-setup",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control",
+            REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-app-drawer",
+            REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-avatar-picker",
             REPO_ROOT / "packages/vixen-ai/usr/local/sbin/vixen-execd",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-ai-ctl",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion",
@@ -207,7 +230,7 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
         bad = []
         for root_dir in (REPO_ROOT / "packages", REPO_ROOT / "build/v2", REPO_ROOT / ".github/workflows"):
             for p in root_dir.rglob("*"):
-                if not p.is_file() or "__pycache__" in p.parts or p.suffix in {".pyc", ".jpg", ".png", ".svg", ".woff2", ".ttf"}:
+                if not p.is_file() or "__pycache__" in p.parts or p.name == ".face" or p.suffix in {".pyc", ".jpg", ".png", ".svg", ".woff2", ".ttf"}:
                     continue
                 if b"\r" in p.read_bytes():
                     bad.append(str(p.relative_to(REPO_ROOT)))
@@ -281,6 +304,71 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
             cred.parent.mkdir(parents=True, exist_ok=True)
             cred.write_text('{"access_token":"x"}', encoding="utf-8")
             self.assertTrue(google_auth.is_gemini_connected(home_dir=home, api_key=""))
+
+    def test_v212_polish_features(self):
+        # 1. Config permission fallback & full_auto default
+        self.assertEqual(ai_config.DEFAULT_CONFIG["mode"], "full_auto")
+        import os
+        orig_vault = ai_config.VAULT_SECRET_PATH
+        orig_user = ai_config.USER_SECRET_PATH
+        orig_env = os.environ.pop("GEMINI_API_KEY", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            ai_config.VAULT_SECRET_PATH = tpath / "locked-vault" / ".vixen-secrets" / "gemini.json"
+            ai_config.USER_SECRET_PATH = tpath / "user" / "secrets.json"
+            try:
+                saved = ai_config.save_api_key("AIzaFallback", prefer_vault=True)
+                self.assertEqual(saved, ai_config.USER_SECRET_PATH)
+                self.assertEqual(ai_config.load_api_key(), "AIzaFallback")
+            finally:
+                ai_config.VAULT_SECRET_PATH = orig_vault
+                ai_config.USER_SECRET_PATH = orig_user
+                if orig_env is not None:
+                    os.environ["GEMINI_API_KEY"] = orig_env
+
+        # 2. execd desktop user command routing
+        self.assertTrue(execd._should_run_as_user("xfconf-query -c xsettings -p /Xft/DPI -s 120"))
+        self.assertTrue(execd._should_run_as_user("google-chrome-stable"))
+        self.assertFalse(execd._should_run_as_user("apt-get install -y htop"))
+        self.assertFalse(execd._should_run_as_user("/usr/local/sbin/vixen-update apply"))
+
+        # 3. Panel has NO whiskermenu, HAS app-drawer, chrome, protonvpn, and trailing right spacer
+        panel_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertNotIn("whiskermenu", panel_xml)
+        self.assertIn("vixen-app-drawer.desktop", panel_xml)
+        self.assertIn("google-chrome.desktop", panel_xml)
+        self.assertIn("protonvpn-app.desktop", panel_xml)
+        self.assertIn('name="plugin-18"', panel_xml)
+
+        # 4. XFWM4 button XPMs are 20x20 transparent
+        for btn in ("close-active.xpm", "maximize-active.xpm", "hide-active.xpm", "close-prelight.xpm"):
+            xpm = (REPO_ROOT / "packages/vixen-theme/usr/share/themes/Vixen-CyberGlass/xfwm4" / btn).read_text(encoding="utf-8")
+            self.assertIn('"20 20 ', xpm)
+            self.assertIn('"  c None"', xpm)
+
+        # 5. Default .face + 7 Fox #4 avatar PNGs present & picker helpers work
+        skel_face = REPO_ROOT / "packages/vixen-theme/etc/skel/.face"
+        self.assertTrue(skel_face.is_file())
+        self.assertEqual(skel_face.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        avatars = avatar_picker.list_fox_avatars(REPO_ROOT / "packages/vixen-theme/usr/share/vixen/assets/avatars", ar=True)
+        self.assertGreaterEqual(len(avatars), 7)
+        with tempfile.TemporaryDirectory() as tmp:
+            face = avatar_picker.apply_user_avatar(avatars[0]["path"], home_dir=Path(tmp))
+            self.assertTrue(face.is_file())
+            self.assertTrue((Path(tmp) / ".face.icon").is_file())
+
+        # 6. App drawer discovers .desktop apps cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "demo.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Demo App\nName[ar]=تجربة\nExec=demo-app %U\nIcon=demo\nCategories=Network;\n",
+                encoding="utf-8",
+            )
+            found = app_drawer.discover_desktop_apps(dirs=[d], ar=True)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["name"], "تجربة")
+            self.assertEqual(found[0]["exec"], "demo-app")
+            self.assertEqual(found[0]["category"], "internet")
 
 
 if __name__ == "__main__":

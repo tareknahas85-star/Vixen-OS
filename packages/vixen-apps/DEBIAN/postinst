@@ -6,10 +6,16 @@ case "$1" in
     for f in /usr/local/bin/vixen-setup \
              /usr/local/bin/vixen-setup-session \
              /usr/local/bin/vixen-control \
+             /usr/local/bin/vixen-app-drawer \
+             /usr/local/bin/vixen-avatar-picker \
              /usr/local/sbin/vixen-setup-apply \
              /usr/local/sbin/vixen-privacy; do
       [ -f "$f" ] && chmod 0755 "$f"
     done
+    # Provide `mugshot` alias so XFCE profile-picture settings open Fox Avatar Studio
+    if [ -x /usr/local/bin/vixen-avatar-picker ]; then
+      ln -sf /usr/local/bin/vixen-avatar-picker /usr/local/bin/mugshot
+    fi
     ;;
 esac
 

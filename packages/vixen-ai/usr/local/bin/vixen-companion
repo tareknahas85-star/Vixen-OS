@@ -468,9 +468,9 @@ def main(argv: list[str] | None = None) -> int:
             root.pack_start(self.rb_bar, False, False, 0)
 
             greeting = (
-                "أهلاً! أنا رفيقك Vixen AI. اكتب أي أمر أو سؤال هون.\nأمثلة: بطارية / مساحة / واي فاي / سطوع 50 / فحص العتاد"
+                "أهلاً! أنا رفيقك Vixen AI ومتحكم كامل بالجهاز والإعدادات.\nأمثلة: افتح كروم / proton vpn / تغيير الصورة / بطارية / سطوع 50"
                 if self.ar
-                else "Hi! I'm Vixen AI. Type a question or command.\nExamples: battery / disk space / wifi / brightness 50 / hardware report"
+                else "Hi! I'm Vixen AI with full system & settings control.\nExamples: open chrome / proton vpn / change avatar / battery / brightness 50"
             )
             self._append(greeting)
 
@@ -627,7 +627,13 @@ def main(argv: list[str] | None = None) -> int:
                         local_llm_url=str(self.cfg.get("local_llm_url", "")),
                     )
                     GLib.idle_add(self.progress.set_fraction, 0.45)
-                    resp = client.ask(prompt, screenshot_path=scr_path)
+                    sys_ctx = (
+                        f"User: {os.environ.get('USER', 'user')}. Desktop: XFCE 4.20. "
+                        "Available tools: xfconf-query, pactl, brightnessctl, nmcli, xrandr, "
+                        "google-chrome-stable, protonvpn-app, vixen-app-drawer, vixen-avatar-picker, "
+                        "vixen-control, vixen-update, vixen-snapshot, vixen-privacy."
+                    )
+                    resp = client.ask(prompt, screenshot_path=scr_path, system_context=sys_ctx)
                     reply = str(resp.get("reply", "")).strip()
                     if reply:
                         GLib.idle_add(self._append, reply)
@@ -656,6 +662,11 @@ def main(argv: list[str] | None = None) -> int:
         def _exec_action(self, act: dict, approved: bool) -> tuple[str, str]:
             write_companion_state("working", "عم نفّذ..." if self.ar else "Working...")
             GLib.idle_add(self.progress.set_fraction, 0.72)
+            user_env = {
+                k: os.environ[k]
+                for k in ("DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "LANG")
+                if k in os.environ
+            }
             res = daemon_call(
                 {
                     "action": "execute",
@@ -663,6 +674,8 @@ def main(argv: list[str] | None = None) -> int:
                     "summary": act.get("summary", ""),
                     "mode": self.mode,
                     "approved": approved,
+                    "as_user": bool(act.get("as_user", False)),
+                    "user_env": user_env,
                 },
                 timeout=90.0,
             )

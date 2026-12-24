@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Google Chrome
+Name[ar]=غوغل كروم
+Icon=google-chrome
+Exec=google-chrome-stable %U
+Categories=Network;WebBrowser;

@@ -200,13 +200,26 @@ class ControlCenter(Gtk.Window):
         fox_btn.get_style_context().add_class("vixen-btn-cyan")
         fox_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion"], start_new_session=True))
 
+        avatar_btn = Gtk.Button(label="🦊 تغيير صورة الملف الشخصي" if is_rtl(self.lang) else "🦊 Change Profile Avatar")
+        avatar_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-avatar-picker"], start_new_session=True))
+
         actions.pack_start(upd_btn, False, False, 0)
         actions.pack_start(fox_btn, False, False, 0)
+        actions.pack_start(avatar_btn, False, False, 0)
         box.pack_start(actions, False, False, 8)
         return box
 
     def _page_ai(self) -> Gtk.Box:
         box = self._card("nav_ai")
+        auth_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        auth_btn = Gtk.Button(
+            label="🔑 ربط حساب Google / مفتاح Gemini" if is_rtl(self.lang) else "🔑 Connect Google / Gemini API Key"
+        )
+        auth_btn.get_style_context().add_class("vixen-btn-primary")
+        auth_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-google-auth"], start_new_session=True))
+        auth_row.pack_start(auth_btn, False, False, 0)
+        box.pack_start(auth_row, False, False, 2)
+
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for mode, label_key, css_cls in [
             ("full_auto", "mode_full_auto", "vixen-btn-primary"),

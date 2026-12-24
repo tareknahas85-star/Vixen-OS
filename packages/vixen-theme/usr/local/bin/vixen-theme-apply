@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-THEME_VERSION = "v2.1.1"
+THEME_VERSION = "v2.1.2"
 MARKER = Path.home() / ".config" / "vixen-theme-applied"
 WALLPAPER = "/usr/share/vixen/wallpaper-v2.jpg"
 DPI_FILE = Path("/run/vixen-dpi")
@@ -50,12 +50,15 @@ def sync_skel_configs(force: bool = False) -> bool:
         "xfce4/panel/whiskermenu-1.rc",
         "xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
         "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
+        "xfce4/panel/launcher-1/vixen-brand.desktop",
         "xfce4/panel/launcher-10/thunar.desktop",
-        "xfce4/panel/launcher-11/firefox-esr.desktop",
+        "xfce4/panel/launcher-11/google-chrome.desktop",
         "xfce4/panel/launcher-12/xfce4-terminal.desktop",
         "xfce4/panel/launcher-13/vixen-control.desktop",
         "xfce4/panel/launcher-14/vixen-hud.desktop",
         "xfce4/panel/launcher-15/xfce4-settings-manager.desktop",
+        "xfce4/panel/launcher-16/vixen-app-drawer.desktop",
+        "xfce4/panel/launcher-17/protonvpn-app.desktop",
     ]
     for rel in rel_files:
         src = SKEL_CFG / rel
@@ -63,6 +66,33 @@ def sync_skel_configs(force: bool = False) -> bool:
         if src.is_file():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+
+    # Remove legacy firefox launcher in launcher-11 if replacing with Chrome
+    old_ff = USER_CFG / "xfce4/panel/launcher-11/firefox-esr.desktop"
+    if old_ff.exists() and (SKEL_CFG / "xfce4/panel/launcher-11/google-chrome.desktop").is_file():
+        try:
+            old_ff.unlink()
+        except OSError:
+            pass
+
+    # Seed default Fox #4 profile avatar (~/.face) if user hasn't picked one yet
+    default_avatar = Path("/usr/share/vixen/assets/vixen-avatar.png")
+    user_face = Path.home() / ".face"
+    if default_avatar.is_file() and not user_face.exists():
+        try:
+            shutil.copy2(default_avatar, user_face)
+            os.chmod(user_face, 0o644)
+        except OSError:
+            pass
+
+    # Set Google Chrome as default browser in XFCE helpers if installed
+    if shutil.which("google-chrome-stable"):
+        helpers = USER_CFG / "xfce4/helpers.rc"
+        try:
+            helpers.parent.mkdir(parents=True, exist_ok=True)
+            helpers.write_text("WebBrowser=google-chrome\n", encoding="utf-8")
+        except OSError:
+            pass
 
     panel_src = SKEL_CFG / "xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
     panel_dst = USER_CFG / "xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
@@ -166,11 +196,12 @@ def apply_all(force: bool = False) -> None:
     # Wallpaper across all active outputs
     apply_wallpapers()
 
-    # Global Vixen OS v2.1.1 shortcuts (Super+Space/Super+A toggle inline Fox #4 popup)
+    # Global Vixen OS v2.1.2 shortcuts (Super+Space/Super+A toggle inline Fox #4 popup)
     shortcuts = {
         "<Super>space": "/usr/local/bin/vixen-companion --toggle",
         "<Super>Escape": "/usr/local/bin/vixen-ai-ctl kill",
         "<Super>a": "/usr/local/bin/vixen-companion --toggle --with-screen",
+        "<Super>d": "/usr/local/bin/vixen-app-drawer",
         "<Super>s": "/usr/local/bin/vixen-control",
         "<Super>e": "thunar",
         "<Super>Return": "xfce4-terminal",

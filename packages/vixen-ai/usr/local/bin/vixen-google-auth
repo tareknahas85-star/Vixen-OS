@@ -35,9 +35,16 @@ def is_ar_locale() -> bool:
     return lang.startswith("ar")
 
 
+def _safe_load_api_key() -> str:
+    try:
+        return load_api_key()
+    except Exception:
+        return ""
+
+
 def is_gemini_connected(home_dir: Path | None = None, api_key: str | None = None) -> bool:
     """Return True if a Gemini API key or gemini-cli OAuth credentials are present."""
-    key = load_api_key() if api_key is None else api_key
+    key = _safe_load_api_key() if api_key is None else api_key
     if key and key.strip():
         return True
     home = home_dir if home_dir is not None else Path.home()
@@ -65,7 +72,7 @@ def mark_auth_done(marker: Path | None = None) -> None:
 
 
 def open_url(url: str) -> None:
-    for browser in ("firefox-esr", "firefox", "xdg-open"):
+    for browser in ("google-chrome-stable", "google-chrome", "firefox-esr", "firefox", "xdg-open"):
         if shutil.which(browser):
             try:
                 subprocess.Popen(
@@ -265,17 +272,22 @@ def _run_gui() -> int:
             key_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             self.key_entry = Gtk.Entry()
             self.key_entry.set_placeholder_text("AIza..." if not self.ar else "الصق المفتاح هون (AIza...)")
-            self.key_entry.set_visibility(False)
+            self.key_entry.set_visibility(True)
             self.key_entry.connect("activate", lambda *_: self._on_save_key())
-            existing = load_api_key()
+            existing = _safe_load_api_key()
             if existing:
                 self.key_entry.set_text(existing)
+            btn_eye = Gtk.ToggleButton(label="👁")
+            btn_eye.set_active(True)
+            btn_eye.set_tooltip_text("إظهار/إخفاء المفتاح" if self.ar else "Show/Hide Key")
+            btn_eye.connect("toggled", lambda b: self.key_entry.set_visibility(b.get_active()))
             self.btn_save = Gtk.Button(
                 label="✓ حفظ واختبار الاتصال" if self.ar else "✓ Save & Test Connection"
             )
             self.btn_save.get_style_context().add_class("vixen-btn-primary")
             self.btn_save.connect("clicked", lambda *_: self._on_save_key())
             key_row.pack_start(self.key_entry, True, True, 0)
+            key_row.pack_start(btn_eye, False, False, 0)
             key_row.pack_start(self.btn_save, False, False, 0)
 
             self.status_lbl = Gtk.Label(label="", xalign=0.0)

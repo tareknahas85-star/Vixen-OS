@@ -66,6 +66,20 @@ if ! id "$USERNAME" >/dev/null 2>&1; then
 fi
 printf '%s:%s\n' "$USERNAME" "$PASSWORD" | chpasswd
 
+# Seed default Fox #4 profile avatar for desktop & LightDM login screen
+if [ -f /usr/share/vixen/assets/vixen-avatar.png ]; then
+  install -m 0644 -o "$USERNAME" -g "$USERNAME" /usr/share/vixen/assets/vixen-avatar.png "/home/$USERNAME/.face"
+  ln -sf ".face" "/home/$USERNAME/.face.icon"
+  chown -h "$USERNAME:$USERNAME" "/home/$USERNAME/.face.icon"
+  mkdir -p /var/lib/AccountsService/icons /var/lib/AccountsService/users
+  install -m 0644 /usr/share/vixen/assets/vixen-avatar.png "/var/lib/AccountsService/icons/$USERNAME"
+  cat > "/var/lib/AccountsService/users/$USERNAME" <<ACC
+[User]
+Icon=/var/lib/AccountsService/icons/$USERNAME
+SystemAccount=false
+ACC
+fi
+
 # Storage expansion / optional LUKS2 vault creation on remaining drive space.
 progress 50 "Preparing drive storage"
 VDISK="$(/usr/local/sbin/vixen-host-guard vixen-disk 2>/dev/null || true)"
@@ -90,8 +104,8 @@ if [ -n "$VDISK" ] && [ -b "$VDISK" ]; then
         mkfs.ext4 -q -L vixen-vault -m 0 /dev/mapper/vixen_vault
         mkdir -p /mnt/vixen-vault
         mount -o noatime /dev/mapper/vixen_vault /mnt/vixen-vault
-        install -d -m 0700 /mnt/vixen-vault/.vixen-secrets
-        chown "$USERNAME:$USERNAME" /mnt/vixen-vault
+        install -d -m 0700 -o "$USERNAME" -g "$USERNAME" /mnt/vixen-vault/.vixen-secrets
+        chown "$USERNAME:$USERNAME" /mnt/vixen-vault /mnt/vixen-vault/.vixen-secrets
       fi
     fi
   fi
@@ -108,7 +122,7 @@ progress 78 "Saving Vixen AI configuration"
 mkdir -p /etc/vixen
 cat > /etc/vixen/ai-config.json <<EOF
 {
-  "mode": "guarded",
+  "mode": "full_auto",
   "provider": "${AI_PROVIDER}",
   "model": "gemini-2.5-flash",
   "auto_snapshot": true,

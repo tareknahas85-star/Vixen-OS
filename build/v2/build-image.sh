@@ -43,7 +43,7 @@ done
 
 case "$PROFILE" in
   core) [ -n "$SIZE_GB" ] || SIZE_GB=4 ;;
-  full) [ -n "$SIZE_GB" ] || SIZE_GB=8 ;;
+  full) [ -n "$SIZE_GB" ] || SIZE_GB=10 ;;
   *) echo "FATAL: --profile must be core or full" >&2; exit 2 ;;
 esac
 
@@ -264,6 +264,30 @@ if [ "$PROFILE" = "full" ]; then
   # Best-effort pre-install of @google/gemini-cli for out-of-the-box Google OAuth sign-in.
   if in_target sh -c 'command -v npm >/dev/null 2>&1'; then
     in_target npm install -g --no-audit --no-fund @google/gemini-cli || log "note: @google/gemini-cli will install on first Google sign-in"
+  fi
+
+  # Pre-install Google Chrome Stable (official Google .deb downloaded on build host)
+  log "Installing Google Chrome Stable"
+  if curl -fsSL -o "$MNT/tmp/google-chrome.deb" "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"; then
+    in_target apt-get install -y -q --no-install-recommends /tmp/google-chrome.deb
+    in_target update-alternatives --set x-www-browser /usr/bin/google-chrome-stable || true
+    rm -f "$MNT/tmp/google-chrome.deb"
+  else
+    die "failed to download Google Chrome Stable .deb"
+  fi
+
+  # Pre-install Proton VPN official Debian repo + desktop client + tray indicator
+  log "Installing Proton VPN desktop client"
+  PROTON_DEB="$(curl -fsSL 'https://repo.protonvpn.com/debian/dists/stable/main/binary-all/' \
+    | grep -oE 'protonvpn-stable-release_[0-9.]+_all\.deb' | sort -V | tail -n 1 || true)"
+  [ -n "$PROTON_DEB" ] || PROTON_DEB="protonvpn-stable-release_1.0.10_all.deb"
+  if curl -fsSL -o "$MNT/tmp/protonvpn-release.deb" "https://repo.protonvpn.com/debian/dists/stable/main/binary-all/${PROTON_DEB}"; then
+    in_target dpkg -i /tmp/protonvpn-release.deb
+    rm -f "$MNT/tmp/protonvpn-release.deb"
+    in_target apt-get update -q
+    in_target apt-get install -y -q --no-install-recommends proton-vpn-gnome-desktop libayatana-appindicator3-1
+  else
+    die "failed to download Proton VPN repo package (${PROTON_DEB})"
   fi
 
   if [ -z "$DEBUG_PUBKEY" ]; then

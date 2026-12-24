@@ -1,0 +1,26 @@
+/* XPM */
+static char *maximize_toggled_active[] = {
+"20 20 2 1",
+"  c None",
+"g c #D8E6F5",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"        ggggggg     ",
+"        g     g     ",
+"        g     g     ",
+"     ggggggg  g     ",
+"     g  g  g  g     ",
+"     g  g  g  g     ",
+"     g  ggggggg     ",
+"     g     g        ",
+"     g     g        ",
+"     ggggggg        ",
+"                    ",
+"                    ",
+"                    ",
+"                    ",
+"                    "
+};

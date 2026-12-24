@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Applications Drawer
+Name[ar]=درج البرامج
+Comment=Launch all installed applications in a modern Cyber-Glass grid
+Icon=view-app-grid-symbolic
+Exec=/usr/local/bin/vixen-app-drawer
+Categories=Utility;

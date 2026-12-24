@@ -175,12 +175,19 @@ fi
 if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok installed"; then
   [ -x /usr/local/bin/vixen-companion ]
   [ -x /usr/local/bin/vixen-google-auth ]
+  [ -x /usr/local/bin/vixen-app-drawer ]
+  [ -x /usr/local/bin/vixen-avatar-picker ]
+  [ -x /usr/local/bin/mugshot ]
+  [ -s /etc/skel/.face ]
   [ -s /usr/share/vixen/assets/vixen-fox-companion.png ]
+  [ -s /usr/share/vixen/assets/avatars/fox-classic.png ]
   [ -s /usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css ]
+  command -v google-chrome-stable >/dev/null
+  dpkg-query -W proton-vpn-gnome-desktop >/dev/null
   python3 -c "import gi; gi.require_version('PangoCairo', '1.0'); from gi.repository import PangoCairo"
   python3 -c "import xml.etree.ElementTree as ET; ET.parse('/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml')"
   dpkg-query -W xfce4-pulseaudio-plugin xfce4-power-manager-plugins papirus-icon-theme >/dev/null
-  echo "  ok    vixen-companion, vixen-google-auth, PangoCairo, panel plugins, and Vixen-CyberGlass theme verified"
+  echo "  ok    v2.1.2 apps (app-drawer, avatar-picker/mugshot, Chrome, Proton VPN, Fox avatars), PangoCairo, panel plugins verified"
 fi
 
 if dpkg-query -W -f='${Status}' lightdm 2>/dev/null | grep -q "install ok installed"; then

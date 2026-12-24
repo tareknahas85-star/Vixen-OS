@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fox Avatar Studio
+Name[ar]=استوديو صور الثعلب
+Comment=Choose your default Fox #4 profile avatar or custom picture
+Icon=vixen-os
+Exec=/usr/local/bin/vixen-avatar-picker
+Categories=Settings;DesktopSettings;

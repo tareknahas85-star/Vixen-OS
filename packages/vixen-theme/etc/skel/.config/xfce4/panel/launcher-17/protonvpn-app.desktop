@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Proton VPN
+Name[ar]=Proton VPN
+Icon=proton-vpn-logo
+Exec=protonvpn-app
+Categories=Network;Security;

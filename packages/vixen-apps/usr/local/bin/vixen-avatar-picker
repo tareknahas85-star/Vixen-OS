@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.1.2 — Fox #4 Avatar Picker Studio (replaces missing `mugshot`)."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+AVATAR_DIR = Path("/usr/share/vixen/assets/avatars")
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+
+AVATAR_LABELS: dict[str, tuple[str, str]] = {
+    "fox-classic": ("Classic Fox", "كلاسيك"),
+    "fox-happy": ("Happy Wave", "مبتسم"),
+    "fox-cyber": ("Cyber Visor", "نظارة سايبر"),
+    "fox-cool": ("Cool Shades", "نظارات شمسية"),
+    "fox-gamer": ("Gamer Headset", "غيمر"),
+    "fox-thinker": ("Smart Thinker", "مفكّر"),
+    "fox-wink": ("Cheerful Wink", "غمزة"),
+}
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def list_fox_avatars(avatar_dir: Path | None = None, ar: bool = False) -> list[dict[str, str]]:
+    """Return available Fox #4 avatar PNGs with bilingual labels."""
+    target = avatar_dir if avatar_dir is not None else AVATAR_DIR
+    if not target.is_dir():
+        return []
+    order = list(AVATAR_LABELS.keys())
+    rank = {k: i for i, k in enumerate(order)}
+    items: list[dict[str, str]] = []
+    for p in sorted(target.glob("*.png"), key=lambda x: (rank.get(x.stem, 99), x.stem)):
+        en, ar_lbl = AVATAR_LABELS.get(p.stem, (p.stem.replace("-", " ").title(), p.stem))
+        items.append({"id": p.stem, "label": ar_lbl if ar else en, "path": str(p)})
+    return items
+
+
+def apply_user_avatar(src_path: Path | str, home_dir: Path | None = None) -> Path:
+    """Copy avatar image cleanly to ~/.face and ~/.face.icon."""
+    src = Path(src_path)
+    if not src.is_file():
+        raise FileNotFoundError(f"Avatar not found: {src}")
+    home = home_dir if home_dir is not None else Path.home()
+    home.mkdir(parents=True, exist_ok=True)
+    face = home / ".face"
+    face_icon = home / ".face.icon"
+    shutil.copy2(src, face)
+    try:
+        os.chmod(face, 0o644)
+    except OSError:
+        pass
+    try:
+        shutil.copy2(src, face_icon)
+        os.chmod(face_icon, 0o644)
+    except OSError:
+        pass
+    return face
+
+
+def _apply_to_login_screen(face_path: Path) -> tuple[bool, str]:
+    user = os.environ.get("USER") or ""
+    if not user:
+        return (False, "Unknown user")
+    script = (
+        f"install -d -m 0755 /var/lib/AccountsService/icons /var/lib/AccountsService/users && "
+        f"install -m 0644 '{face_path}' '/var/lib/AccountsService/icons/{user}' && "
+        f"printf '[User]\\nIcon=/var/lib/AccountsService/icons/{user}\\nSystemAccount=false\\n' "
+        f"> '/var/lib/AccountsService/users/{user}'"
+    )
+    res = subprocess.run(["pkexec", "sh", "-c", script], capture_output=True, text=True, check=False)
+    if res.returncode == 0:
+        return (True, "Login screen avatar updated!")
+    return (False, (res.stderr or "Cancelled").strip())
+
+
+def _run_gui() -> int:
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GdkPixbuf, Gtk  # noqa: PLC0415
+
+    if os.path.exists(CSS_PATH):
+        try:
+            p = Gtk.CssProvider()
+            p.load_from_path(CSS_PATH)
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        except Exception:
+            pass
+
+    class AvatarPicker(Gtk.Window):
+        def __init__(self) -> None:
+            self.ar = is_ar_locale()
+            title = "استوديو صور الثعلب — Vixen OS" if self.ar else "Fox Avatar Studio — Vixen OS"
+            super().__init__(title=title)
+            self.set_wmclass("Vixen-avatar-picker", "Vixen-avatar-picker")
+            self.set_default_size(640, 560)
+            self.set_position(Gtk.WindowPosition.CENTER)
+            self.get_style_context().add_class("vixen-window")
+            if self.ar:
+                self.set_default_direction(Gtk.TextDirection.RTL)
+
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            root.set_border_width(20)
+            self.add(root)
+
+            # Preview header
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+            self.preview = Gtk.Image()
+            cur_face = Path.home() / ".face"
+            default_src = cur_face if cur_face.is_file() else (AVATAR_DIR / "fox-classic.png")
+            self._set_preview(default_src)
+            hdr.pack_start(self.preview, False, False, 0)
+
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            t = Gtk.Label(
+                label="اختر صورة ملفك الشخصي" if self.ar else "Choose Your Profile Avatar",
+                xalign=0.0,
+            )
+            t.get_style_context().add_class("vixen-title")
+            sub = Gtk.Label(
+                label=(
+                    "اضغط على أي وضعية للثعلب لتتغيّر صورتك فوراً، أو اختر صورة من جهازك."
+                    if self.ar
+                    else "Click any Fox #4 pose to apply immediately, or pick a custom image."
+                ),
+                xalign=0.0,
+            )
+            sub.set_line_wrap(True)
+            sub.get_style_context().add_class("vixen-caption")
+            self.status_lbl = Gtk.Label(label="", xalign=0.0)
+            self.status_lbl.get_style_context().add_class("vixen-ok-text")
+            tbox.pack_start(t, False, False, 0)
+            tbox.pack_start(sub, False, False, 0)
+            tbox.pack_start(self.status_lbl, False, False, 2)
+            hdr.pack_start(tbox, True, True, 0)
+            root.pack_start(hdr, False, False, 0)
+
+            # Grid of Fox #4 poses
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            card.get_style_context().add_class("vixen-card")
+            grid = Gtk.FlowBox()
+            grid.set_selection_mode(Gtk.SelectionMode.NONE)
+            grid.set_max_children_per_line(4)
+            grid.set_min_children_per_line(3)
+            grid.set_column_spacing(10)
+            grid.set_row_spacing(10)
+            grid.set_homogeneous(True)
+
+            for item in list_fox_avatars(ar=self.ar):
+                btn = Gtk.Button()
+                vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(item["path"], 88, 88, True)
+                    vbox.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                except Exception:
+                    pass
+                lbl = Gtk.Label(label=item["label"])
+                lbl.get_style_context().add_class("vixen-caption")
+                vbox.pack_start(lbl, False, False, 0)
+                btn.add(vbox)
+                btn.connect("clicked", lambda _b, p=item["path"], l=item["label"]: self._pick(p, l))
+                grid.add(btn)
+
+            card.pack_start(grid, True, True, 0)
+            root.pack_start(card, True, True, 0)
+
+            # Footer buttons
+            foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            btn_browse = Gtk.Button(
+                label="📁 اختر صورة من جهازك..." if self.ar else "📁 Browse Custom Image..."
+            )
+            btn_browse.connect("clicked", self._on_browse)
+
+            btn_login = Gtk.Button(
+                label="🔒 طبّق على شاشة الدخول" if self.ar else "🔒 Apply to Login Screen"
+            )
+            btn_login.get_style_context().add_class("vixen-btn-cyan")
+            btn_login.connect("clicked", self._on_apply_login)
+
+            btn_done = Gtk.Button(label="تم" if self.ar else "Done")
+            btn_done.get_style_context().add_class("vixen-btn-primary")
+            btn_done.connect("clicked", lambda *_: Gtk.main_quit())
+
+            foot.pack_start(btn_browse, False, False, 0)
+            foot.pack_start(btn_login, False, False, 0)
+            foot.pack_end(btn_done, False, False, 0)
+            root.pack_end(foot, False, False, 0)
+
+            self.connect("key-press-event", lambda _w, e: (Gtk.main_quit(), True)[1] if e.keyval == Gdk.KEY_Escape else False)
+            self.connect("destroy", Gtk.main_quit)
+            self.show_all()
+
+        def _set_preview(self, path: Path | str) -> None:
+            try:
+                if Path(path).is_file():
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 96, 96, True)
+                    self.preview.set_from_pixbuf(pb)
+            except Exception:
+                pass
+
+        def _pick(self, src_path: str, label: str) -> None:
+            try:
+                face = apply_user_avatar(src_path)
+                self._set_preview(face)
+                self.status_lbl.set_text(
+                    f"✓ تم حفظ الصورة: {label}" if self.ar else f"✓ Avatar saved: {label}"
+                )
+            except Exception as exc:
+                self.status_lbl.set_text(f"Error: {exc}")
+
+        def _on_browse(self, _btn) -> None:
+            dlg = Gtk.FileChooserDialog(
+                title="اختر صورة" if self.ar else "Select Image",
+                parent=self,
+                action=Gtk.FileChooserAction.OPEN,
+            )
+            dlg.add_buttons(
+                Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                Gtk.STOCK_OPEN, Gtk.ResponseType.OK,
+            )
+            flt = Gtk.FileFilter()
+            flt.set_name("Images (PNG, JPG, WEBP)")
+            flt.add_mime_type("image/png")
+            flt.add_mime_type("image/jpeg")
+            flt.add_mime_type("image/webp")
+            dlg.add_filter(flt)
+            if dlg.run() == Gtk.ResponseType.OK:
+                path = dlg.get_filename()
+                if path:
+                    self._pick(path, Path(path).name)
+            dlg.destroy()
+
+        def _on_apply_login(self, _btn) -> None:
+            face = Path.home() / ".face"
+            if not face.is_file():
+                self.status_lbl.set_text("اختر صورة أولاً." if self.ar else "Pick an avatar first.")
+                return
+            ok, msg = _apply_to_login_screen(face)
+            self.status_lbl.set_text(
+                ("✓ تم تحديث صورة شاشة الدخول!" if self.ar else f"✓ {msg}") if ok else msg
+            )
+
+    AvatarPicker()
+    Gtk.main()
+    return 0
+
+
+def main() -> int:
+    return _run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

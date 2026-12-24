@@ -1,0 +1,27 @@
+/* XPM */
+static char *shade_toggled_pressed[] = {
+"20 20 3 1",
+"  c None",
+"g c #FFFFFF",
+"c c #0090B0",
+"                    ",
+"                    ",
+"       cccccc       ",
+"     cccccccccc     ",
+"    cccccccccccc    ",
+"   cccccccccccccc   ",
+"   cccccccccccccc   ",
+"  cccccccccccccccc  ",
+"  cccccccggccccccc  ",
+"  ccccccgccgcccccc  ",
+"  cccccgccccgccccc  ",
+"  cccccccccccccccc  ",
+"  cccccccccccccccc  ",
+"   cccggggggggccc   ",
+"   cccccccccccccc   ",
+"    cccccccccccc    ",
+"     cccccccccc     ",
+"       cccccc       ",
+"                    ",
+"                    "
+};

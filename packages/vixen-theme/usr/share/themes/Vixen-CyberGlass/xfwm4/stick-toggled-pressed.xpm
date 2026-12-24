@@ -1,0 +1,27 @@
+/* XPM */
+static char *stick_toggled_pressed[] = {
+"20 20 3 1",
+"  c None",
+"g c #FFFFFF",
+"c c #0090B0",
+"                    ",
+"                    ",
+"       cccccc       ",
+"     cccccccccc     ",
+"    cccccccccccc    ",
+"   cccccggggccccc   ",
+"   ccccggccggcccc   ",
+"  ccccgccccccgcccc  ",
+"  cccggccccccggccc  ",
+"  cccgcccggcccgccc  ",
+"  cccgcccggcccgccc  ",
+"  cccggccccccggccc  ",
+"  ccccgccccccgcccc  ",
+"   ccccggccggcccc   ",
+"   cccccggggccccc   ",
+"    cccccccccccc    ",
+"     cccccccccc     ",
+"       cccccc       ",
+"                    ",
+"                    "
+};
