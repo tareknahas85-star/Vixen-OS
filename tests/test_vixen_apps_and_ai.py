@@ -370,6 +370,19 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
             self.assertEqual(found[0]["exec"], "demo-app")
             self.assertEqual(found[0]["category"], "internet")
 
+        # 7. Every GTK3 app explicitly pins Gdk 3.0 (prevents Gdk 4.0 conflict from Proton VPN)
+        for rel in (
+            "packages/vixen-apps/usr/local/bin/vixen-setup",
+            "packages/vixen-apps/usr/local/bin/vixen-control",
+            "packages/vixen-apps/usr/local/bin/vixen-app-drawer",
+            "packages/vixen-apps/usr/local/bin/vixen-avatar-picker",
+            "packages/vixen-ai/usr/local/bin/vixen-companion",
+            "packages/vixen-ai/usr/local/bin/vixen-hud",
+            "packages/vixen-ai/usr/local/bin/vixen-google-auth",
+        ):
+            src = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn('gi.require_version("Gdk", "3.0")', src, f"Missing Gdk 3.0 pin in {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

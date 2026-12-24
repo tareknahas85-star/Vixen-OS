@@ -184,7 +184,7 @@ if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok insta
   [ -s /usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css ]
   command -v google-chrome-stable >/dev/null
   dpkg-query -W proton-vpn-gnome-desktop >/dev/null
-  python3 -c "import gi; gi.require_version('PangoCairo', '1.0'); from gi.repository import PangoCairo"
+  python3 -c "import gi; gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('PangoCairo', '1.0'); from gi.repository import Gdk, Gtk, PangoCairo"
   python3 -c "import xml.etree.ElementTree as ET; ET.parse('/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml')"
   dpkg-query -W xfce4-pulseaudio-plugin xfce4-power-manager-plugins papirus-icon-theme >/dev/null
   echo "  ok    v2.1.2 apps (app-drawer, avatar-picker/mugshot, Chrome, Proton VPN, Fox avatars), PangoCairo, panel plugins verified"

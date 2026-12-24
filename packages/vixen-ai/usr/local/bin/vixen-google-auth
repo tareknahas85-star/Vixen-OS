@@ -168,6 +168,7 @@ def launch_google_oauth_terminal(ar: bool = False) -> None:
 def _run_gui() -> int:
     import gi  # noqa: PLC0415
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: PLC0415
 

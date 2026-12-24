@@ -15,6 +15,7 @@ from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
 
 import gi  # noqa: E402
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk  # noqa: E402
 

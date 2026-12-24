@@ -13,6 +13,7 @@ from vixen_apps.i18n import is_rtl, tr  # noqa: E402
 
 import gi  # noqa: E402
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
