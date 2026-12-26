@@ -1,0 +1,32 @@
+{
+  "channel": "stable",
+  "version": "2.0.0",
+  "commit": "556a729",
+  "published_at": "2026-12-26T14:07:34Z",
+  "packages": {
+    "vixen-ai": {
+      "version": "2.0.0",
+      "filename": "vixen-ai_2.0.0_all.deb",
+      "sha256": "5f9ce41e0024e5d7202a4b2bf0cf2169f47814cdf41070dbe0241680277c0d54",
+      "size": 112782
+    },
+    "vixen-apps": {
+      "version": "2.0.0",
+      "filename": "vixen-apps_2.0.0_all.deb",
+      "sha256": "7059445ec09b3b6a083d1bf36c68b8c33c0404442f300443f15de454fc261c2b",
+      "size": 61792
+    },
+    "vixen-core": {
+      "version": "2.0.0",
+      "filename": "vixen-core_2.0.0_all.deb",
+      "sha256": "97963c7d5ea94eda53f9e81e3ae7be461ba0be85571a6c1ea8ad90a690e90655",
+      "size": 36270
+    },
+    "vixen-theme": {
+      "version": "2.0.0",
+      "filename": "vixen-theme_2.0.0_all.deb",
+      "sha256": "3fdeedcadd4dfd01ff1624000706d59e025112f768fb2513e032da2e88feba61",
+      "size": 1065770
+    }
+  }
+}
