@@ -232,7 +232,7 @@ if [ "$PROFILE" = "full" ]; then
   in_target apt-get install -y -q --no-install-recommends \
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
     papirus-icon-theme xfce4-whiskermenu-plugin \
-    xfce4-pulseaudio-plugin xfce4-power-manager-plugins \
+    xfce4-pulseaudio-plugin xfce4-power-manager-plugins xfce4-xkb-plugin \
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \

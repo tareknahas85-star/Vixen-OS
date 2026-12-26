@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO_ROOT / "packages" / "vixen-ai" / "usr" / "lib"))
 
 from vixen_apps.i18n import MESSAGES, detect_lang, is_rtl, tr  # noqa: E402
 from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
-from vixen_ai.gemini_client import extract_cli_actions, parse_offline_intent  # noqa: E402
+from vixen_ai.gemini_client import build_api_contents, extract_cli_actions, looks_like_api_key, parse_offline_intent  # noqa: E402
 from vixen_ai import config as ai_config  # noqa: E402
 from vixen_ai.security import (  # noqa: E402
     AuditLog,
@@ -382,6 +382,53 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
         ):
             src = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn('gi.require_version("Gdk", "3.0")', src, f"Missing Gdk 3.0 pin in {rel}")
+
+    def test_v213_memory_voice_crop_updates_and_xkb(self):
+        # 1. API key auto-detection
+        self.assertTrue(looks_like_api_key("AIzaSyDummyKey1234567890abcdefXYZ"))
+        self.assertFalse(looks_like_api_key("hello fox"))
+
+        # 2. Multi-turn contents with audio/wav + image/png
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "voice.wav"
+            wav.write_bytes(b"RIFFdemoWAVEdata")
+            png = Path(tmp) / "crop.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\ndemo")
+            contents = build_api_contents(
+                "",
+                history=[
+                    {"role": "user", "text": "مرحبا"},
+                    {"role": "model", "text": "أهلاً!"},
+                ],
+                screenshot_path=str(png),
+                audio_path=str(wav),
+            )
+            self.assertEqual(len(contents), 3)
+            self.assertEqual(contents[0]["role"], "user")
+            self.assertEqual(contents[1]["role"], "model")
+            mimes = [p["inline_data"]["mime_type"] for p in contents[2]["parts"] if "inline_data" in p]
+            self.assertIn("image/png", mimes)
+            self.assertIn("audio/wav", mimes)
+
+        # 3. Keyboard layout AR/EN + top bar xkb plugin
+        kb_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml").read_text(encoding="utf-8")
+        self.assertIn("us,ara", kb_xml)
+        self.assertIn("grp:alt_shift_toggle", kb_xml)
+        panel_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertIn('name="plugin-19" type="string" value="xkb"', panel_xml)
+
+        # 4. Fox companion has VoiceRecorder + update checker + inline key saving
+        self.assertTrue(hasattr(companion, "VoiceRecorder"))
+        self.assertTrue(callable(companion.check_for_vixen_update))
+        comp_src = (REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion").read_text(encoding="utf-8")
+        self.assertIn("scrot", comp_src)
+        self.assertIn("MAX_AGENT_STEPS", comp_src)
+
+        # 5. Control Center has prominent inline API key box + DPI/Keyboard controls
+        ctrl_src = (REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control").read_text(encoding="utf-8")
+        self.assertIn("save_api_key", ctrl_src)
+        self.assertIn("Alt+Shift", ctrl_src)
+        self.assertIn("125% (120 DPI)", ctrl_src)
 
 
 if __name__ == "__main__":

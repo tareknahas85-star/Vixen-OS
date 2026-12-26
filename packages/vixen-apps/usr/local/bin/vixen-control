@@ -7,17 +7,21 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib")
 from vixen_apps.i18n import detect_lang, is_rtl, tr  # noqa: E402
 from vixen_apps.kits import compute_package_diff, load_kits  # noqa: E402
+from vixen_ai.config import load_api_key, load_config, save_api_key, save_config  # noqa: E402
 
 import gi  # noqa: E402
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 CSS_PATH = "/usr/share/vixen/theme/vixen.css"
 LOGO_ASSET = "/usr/share/vixen/assets/vixen-logo.png"
@@ -211,15 +215,132 @@ class ControlCenter(Gtk.Window):
         return box
 
     def _page_ai(self) -> Gtk.Box:
+        ar = is_rtl(self.lang)
         box = self._card("nav_ai")
-        auth_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        auth_btn = Gtk.Button(
-            label="🔑 ربط حساب Google / مفتاح Gemini" if is_rtl(self.lang) else "🔑 Connect Google / Gemini API Key"
+
+        # Prominent inline Google Gemini API Key card (impossible to miss!)
+        key_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        key_card.get_style_context().add_class("vixen-stat-card")
+        k_title = Gtk.Label(
+            label="🔑 مفتاح Google Gemini API / حساب Google" if ar else "🔑 Google Gemini API Key / Google Account",
+            xalign=1.0 if ar else 0.0,
         )
-        auth_btn.get_style_context().add_class("vixen-btn-primary")
+        k_title.get_style_context().add_class("vixen-heading")
+        key_card.pack_start(k_title, False, False, 0)
+
+        existing_key = ""
+        try:
+            existing_key = load_api_key()
+        except Exception:
+            existing_key = ""
+
+        k_status = Gtk.Label(
+            label=(
+                ("✓ متصل مع Gemini API — جاهز!" if ar else "✓ Connected to Gemini API!")
+                if existing_key
+                else ("⚠ غير مربوط بعد — الصق مفتاح AIza... هون أو سجّل دخول بحساب Google" if ar else "⚠ Not connected yet — paste an AIza... key here or sign in with Google")
+            ),
+            xalign=1.0 if ar else 0.0,
+        )
+        k_status.set_line_wrap(True)
+        k_status.get_style_context().add_class("vixen-ok-text" if existing_key else "vixen-caption")
+
+        key_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        key_entry = Gtk.Entry()
+        key_entry.set_placeholder_text("الصق مفتاح Gemini هون (AIza...)" if ar else "Paste Gemini API key here (AIza...)")
+        key_entry.set_visibility(True)
+        if existing_key:
+            key_entry.set_text(existing_key)
+
+        btn_eye = Gtk.ToggleButton(label="👁")
+        btn_eye.set_active(True)
+        btn_eye.set_tooltip_text("إظهار/إخفاء المفتاح" if ar else "Show/Hide key")
+        btn_eye.connect("toggled", lambda b: key_entry.set_visibility(b.get_active()))
+
+        btn_save = Gtk.Button(label="✓ حفظ واختبار" if ar else "✓ Save & Test")
+        btn_save.get_style_context().add_class("vixen-btn-primary")
+
+        def on_save_key(*_args) -> None:
+            raw = key_entry.get_text().strip()
+            if not raw:
+                k_status.set_text("الصق المفتاح أولاً." if ar else "Please paste an API key first.")
+                return
+            btn_save.set_sensitive(False)
+            k_status.set_text("عم نختبر الاتصال مع Gemini..." if ar else "Testing Gemini connection...")
+
+            def worker() -> None:
+                ok = False
+                msg = ""
+                try:
+                    save_api_key(raw)
+                    cfg = load_config()
+                    cfg["provider"] = "gemini_api"
+                    model = str(cfg.get("model", "gemini-2.5-flash"))
+                    save_config(cfg)
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={raw}"
+                    body = {
+                        "contents": [{"role": "user", "parts": [{"text": "Reply OK only."}]}],
+                        "generationConfig": {"maxOutputTokens": 8},
+                    }
+                    req = urllib.request.Request(
+                        url,
+                        data=json.dumps(body).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        ok = 200 <= resp.status < 300
+                        msg = "Connected!" if ok else f"HTTP {resp.status}"
+                except urllib.error.HTTPError as exc:
+                    msg = f"HTTP {exc.code}: {exc.reason}"
+                except Exception as exc:
+                    msg = str(exc)
+
+                def finish() -> None:
+                    btn_save.set_sensitive(True)
+                    if ok:
+                        k_status.get_style_context().add_class("vixen-ok-text")
+                        k_status.set_text("✓ تم الحفظ والربط مع Gemini بنجاح!" if ar else "✓ Saved & connected to Gemini!")
+                    else:
+                        k_status.get_style_context().remove_class("vixen-ok-text")
+                        k_status.set_text(
+                            f"تم حفظ المفتاح لكن الاختبار فشل: {msg}" if ar else f"Key saved, test failed: {msg}"
+                        )
+
+                GLib.idle_add(finish)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        btn_save.connect("clicked", on_save_key)
+        key_entry.connect("activate", on_save_key)
+        key_row.pack_start(key_entry, True, True, 0)
+        key_row.pack_start(btn_eye, False, False, 0)
+        key_row.pack_start(btn_save, False, False, 0)
+
+        quick_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_studio = Gtk.Button(
+            label="🌐 احصل على مفتاح مجاني (AI Studio)" if ar else "🌐 Get Free Key (AI Studio)"
+        )
+        btn_studio.get_style_context().add_class("vixen-btn-cyan")
+
+        def open_studio(*_args) -> None:
+            for br in ("google-chrome-stable", "google-chrome", "firefox-esr", "xdg-open"):
+                if subprocess.call(["which", br], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    subprocess.Popen([br, "https://aistudio.google.com/apikey"], start_new_session=True)
+                    return
+
+        btn_studio.connect("clicked", open_studio)
+        auth_btn = Gtk.Button(
+            label="🔑 تسجيل الدخول بحساب Google (OAuth)" if ar else "🔑 Sign in with Google (OAuth)"
+        )
         auth_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-google-auth"], start_new_session=True))
-        auth_row.pack_start(auth_btn, False, False, 0)
-        box.pack_start(auth_row, False, False, 2)
+        quick_row.pack_start(btn_studio, False, False, 0)
+        quick_row.pack_start(auth_btn, False, False, 0)
+
+        key_card.pack_start(k_status, False, False, 0)
+        key_card.pack_start(key_row, False, False, 2)
+        key_card.pack_start(quick_row, False, False, 2)
+        box.pack_start(key_card, False, False, 0)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for mode, label_key, css_cls in [
@@ -316,11 +437,99 @@ class ControlCenter(Gtk.Window):
         return box
 
     def _page_display(self) -> Gtk.Box:
+        ar = is_rtl(self.lang)
         box = self._card("nav_display")
-        b_reapply = Gtk.Button(label="Re-apply Vixen Theme & DPI")
-        b_reapply.get_style_context().add_class("vixen-btn-cyan")
+        status_lbl = Gtk.Label(label="", xalign=1.0 if ar else 0.0)
+        status_lbl.get_style_context().add_class("vixen-caption")
+
+        # 1. Display Scale / DPI
+        dpi_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        dpi_card.get_style_context().add_class("vixen-stat-card")
+        dpi_lbl = Gtk.Label(label="مقياس الشاشة (DPI)" if ar else "Display Scale (DPI)", xalign=1.0 if ar else 0.0)
+        dpi_lbl.get_style_context().add_class("vixen-heading")
+        dpi_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+
+        def set_dpi(val: int, label: str) -> None:
+            subprocess.Popen(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", str(val)])
+            status_lbl.set_text(f"✓ DPI = {label}" if not ar else f"✓ تم ضبط المقياس على {label}")
+
+        for val, lbl in ((96, "100% (96 DPI)"), (120, "125% (120 DPI)"), (144, "150% (144 DPI)")):
+            b = Gtk.Button(label=lbl)
+            b.connect("clicked", lambda _b, v=val, l=lbl: set_dpi(v, l))
+            dpi_row.pack_start(b, False, False, 0)
+        dpi_card.pack_start(dpi_lbl, False, False, 0)
+        dpi_card.pack_start(dpi_row, False, False, 0)
+        box.pack_start(dpi_card, False, False, 0)
+
+        # 2. Keyboard Layout (AR <-> EN via Alt+Shift)
+        kb_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        kb_card.get_style_context().add_class("vixen-stat-card")
+        kb_lbl = Gtk.Label(label="لغة الكيبورد (عربي ⇄ إنكليزي)" if ar else "Keyboard Layout (AR ⇄ EN)", xalign=1.0 if ar else 0.0)
+        kb_lbl.get_style_context().add_class("vixen-heading")
+        kb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+
+        def enable_ar_en(*_args) -> None:
+            for prop, vtype, val in (
+                ("/Default/XkbDisable", "bool", "false"),
+                ("/Default/XkbLayout", "string", "us,ara"),
+                ("/Default/XkbVariant", "string", ","),
+                ("/Default/XkbOptions/Group", "string", "grp:alt_shift_toggle"),
+            ):
+                subprocess.Popen(["xfconf-query", "-c", "keyboard-layout", "-p", prop, "-n", "-t", vtype, "-s", val])
+            subprocess.Popen(["setxkbmap", "-layout", "us,ara", "-variant", ",", "-option", "grp:alt_shift_toggle"])
+            status_lbl.set_text(
+                "✓ تفعّل تبديل الكيبورد (عربي ⇄ إنكليزي عبر Alt+Shift)"
+                if ar
+                else "✓ AR ⇄ EN keyboard switching enabled (Alt+Shift)"
+            )
+
+        b_kb = Gtk.Button(
+            label="⌨ تفعيل تبديل الكيبورد (Alt+Shift)" if ar else "⌨ Enable AR/EN Toggle (Alt+Shift)"
+        )
+        b_kb.get_style_context().add_class("vixen-btn-cyan")
+        b_kb.connect("clicked", enable_ar_en)
+
+        b_switch = Gtk.Button(label="⇄ تبديل اللغة الآن" if ar else "⇄ Toggle Layout Now")
+        b_switch.connect(
+            "clicked",
+            lambda *_: subprocess.Popen(["setxkbmap", "-layout", "us,ara", "-variant", ",", "-option", "grp:alt_shift_toggle"]),
+        )
+        kb_row.pack_start(b_kb, False, False, 0)
+        kb_row.pack_start(b_switch, False, False, 0)
+        kb_card.pack_start(kb_lbl, False, False, 0)
+        kb_card.pack_start(kb_row, False, False, 0)
+        box.pack_start(kb_card, False, False, 0)
+
+        # 3. System Language
+        lang_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lang_card.get_style_context().add_class("vixen-stat-card")
+        lang_lbl = Gtk.Label(label="لغة النظام (يتطبّق بعد إعادة الدخول)" if ar else "System Language (applies on re-login)", xalign=1.0 if ar else 0.0)
+        lang_lbl.get_style_context().add_class("vixen-heading")
+        lang_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+
+        def set_locale(loc: str) -> None:
+            subprocess.Popen(["pkexec", "sh", "-c", f"echo 'LANG={loc}' > /etc/default/locale"])
+            status_lbl.set_text(
+                f"✓ تم تغيير اللغة إلى {loc} — اعمل تسجيل خروج ودخول للتطبيق."
+                if ar
+                else f"✓ System locale set to {loc} — log out & back in to apply."
+            )
+
+        b_ar = Gtk.Button(label="العربية (شامي)")
+        b_ar.connect("clicked", lambda *_: set_locale("ar_SY.UTF-8"))
+        b_en = Gtk.Button(label="English (en_US)")
+        b_en.connect("clicked", lambda *_: set_locale("en_US.UTF-8"))
+        lang_row.pack_start(b_ar, False, False, 0)
+        lang_row.pack_start(b_en, False, False, 0)
+        lang_card.pack_start(lang_lbl, False, False, 0)
+        lang_card.pack_start(lang_row, False, False, 0)
+        box.pack_start(lang_card, False, False, 0)
+
+        b_reapply = Gtk.Button(label="إعادة تطبيق ثيم Vixen و DPI" if ar else "Re-apply Vixen Theme & DPI")
+        b_reapply.get_style_context().add_class("vixen-btn-primary")
         b_reapply.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-theme-apply", "--force"]))
         box.pack_start(b_reapply, False, False, 0)
+        box.pack_start(status_lbl, False, False, 0)
         return box
 
 

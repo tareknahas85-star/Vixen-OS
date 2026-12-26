@@ -173,6 +173,15 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
     if any(k in low for k in ("افتح المتصفح", "فايرفوكس", "open browser", "open firefox")):
         return {"intent": "open_browser", "command": "firefox-esr >/dev/null 2>&1 &", "summary": "Open Firefox", "as_user": "1"}
 
+    # Keyboard layout AR <-> EN toggle
+    if any(k in low for k in ("تبديل اللغة", "كيبورد عربي", "كيبورد انكليزي", "لغة الكيبورد", "switch keyboard")):
+        return {
+            "intent": "switch_keyboard",
+            "command": "setxkbmap -layout us,ara -variant , -option grp:alt_shift_toggle",
+            "summary": "Enabled AR/EN keyboard switching (Alt+Shift)",
+            "as_user": "1",
+        }
+
     # Google / Gemini Sign-In
     if any(k in low for k in ("حساب غوغل", "حساب جوجل", "ربط غوغل", "ربط جوجل", "تسجيل دخول", "google login", "sign in google")):
         return {"intent": "google_login", "command": "/usr/local/bin/vixen-google-auth >/dev/null 2>&1 &", "summary": "Open Google / Gemini Sign-In"}
@@ -234,6 +243,55 @@ def extract_cli_actions(raw_text: str) -> tuple[str, List[Dict[str, object]]]:
     return (text, [])
 
 
+def looks_like_api_key(text: str) -> bool:
+    """Return True if user pasted a Google Gemini API key directly."""
+    return bool(re.fullmatch(r"AIza[0-9A-Za-z_-]{20,}", (text or "").strip()))
+
+
+def build_api_contents(
+    prompt: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    screenshot_path: Optional[str] = None,
+    audio_path: Optional[str] = None,
+) -> List[Dict[str, object]]:
+    """Build multi-turn Gemini API contents with optional PNG screenshot and WAV audio."""
+    contents: List[Dict[str, object]] = []
+    if history:
+        for turn in history[-12:]:
+            role = "model" if turn.get("role") == "model" else "user"
+            txt = str(turn.get("text", "")).strip()
+            if txt:
+                contents.append({"role": role, "parts": [{"text": txt}]})
+
+    parts: List[Dict[str, object]] = []
+    text = (prompt or "").strip()
+    if audio_path and not text:
+        text = (
+            "Listen to this voice command from the user (Levantine Shami Arabic or English). "
+            "Understand it, reply concisely in the user's language, and call run_shell if any system or desktop action is requested."
+        )
+    if text:
+        parts.append({"text": text})
+    if screenshot_path:
+        try:
+            with open(screenshot_path, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("ascii")
+            parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
+        except OSError:
+            pass
+    if audio_path:
+        try:
+            with open(audio_path, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("ascii")
+            parts.append({"inline_data": {"mime_type": "audio/wav", "data": b64}})
+        except OSError:
+            pass
+    if not parts:
+        parts.append({"text": "Hello"})
+    contents.append({"role": "user", "parts": parts})
+    return contents
+
+
 class GeminiClient:
     """Unified client supporting Gemini API, Google OAuth via gemini-cli, and offline mode."""
 
@@ -243,10 +301,17 @@ class GeminiClient:
         self.api_key = api_key
         self.local_llm_url = local_llm_url
 
-    def ask(self, prompt: str, screenshot_path: Optional[str] = None, system_context: str = "") -> Dict[str, object]:
-        # Always try fast deterministic offline intent first.
+    def ask(
+        self,
+        prompt: str,
+        screenshot_path: Optional[str] = None,
+        system_context: str = "",
+        audio_path: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, object]:
+        # Always try fast deterministic offline intent first when text-only.
         local = parse_offline_intent(prompt)
-        if local is not None and not screenshot_path:
+        if local is not None and not screenshot_path and not audio_path:
             if not local.get("command"):
                 return {
                     "provider": "offline_intent",
@@ -265,15 +330,15 @@ class GeminiClient:
             }
 
         if self.provider == "gemini_api" and self.api_key:
-            return self._call_gemini_api(prompt, screenshot_path, system_context)
+            return self._call_gemini_api(prompt, screenshot_path, system_context, audio_path=audio_path, history=history)
         if self.provider == "gemini_cli_oauth":
             if shutil.which("gemini"):
-                return self._call_gemini_cli(prompt, system_context)
+                return self._call_gemini_cli(prompt, system_context, audio_path=audio_path, history=history)
             return {
                 "provider": "offline_fallback",
                 "reply": (
-                    "حساب Google مو مربوط بعد (gemini-cli غير مثبّت). اكبس زر «🔑 ربط حساب Google / Gemini» فوق لتسجّل دخول أو تحط مفتاح Gemini مجاني."
-                    "\n(Google account not connected yet — click '🔑 Connect Google / Gemini' above.)"
+                    "حساب Google مو مربوط بعد (gemini-cli غير مثبّت). افتح «مركز التحكم ← ذكاء Vixen و Gemini» والصق مفتاح AIza... أو سجّل دخول بحساب Google."
+                    "\n(Google account not connected yet — paste a free Gemini API key in Control Center → Vixen AI or sign in with Google.)"
                 ),
                 "actions": [],
             }
@@ -284,38 +349,39 @@ class GeminiClient:
             "provider": "offline_fallback",
             "reply": (
                 "أهلاً! لسا ما ربطت حساب Google أو مفتاح Gemini.\n"
-                "اكبس زر «🔑 ربط حساب Google / Gemini» فوق ليشتغل الذكاء الكامل، "
-                "وبنفس الوقت الأوامر السريعة شغالة فوراً (فحص العتاد / بطارية / مساحة / واي فاي / سطوع 50 / خذ لقطة / حدّث Vixen)."
-                "\n(Connect Google / Gemini above for full AI; built-in commands work right now!)"
+                "الصق مفتاح Gemini مباشرة هون (AIza...) أو افتح «مركز التحكم ← ذكاء Vixen و Gemini» أو اكبس زر «🔑 ربط حساب Google / Gemini» فوق."
+                "\n(Paste your AIza... key right here or open Control Center → Vixen AI!)"
             ),
             "actions": [],
         }
 
-    def _call_gemini_api(self, prompt: str, screenshot_path: Optional[str], system_context: str) -> Dict[str, object]:
-        parts: List[Dict[str, object]] = [{"text": prompt}]
-        if screenshot_path:
-            try:
-                with open(screenshot_path, "rb") as fh:
-                    b64 = base64.b64encode(fh.read()).decode("ascii")
-                parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
-            except OSError:
-                pass
+    def _call_gemini_api(
+        self,
+        prompt: str,
+        screenshot_path: Optional[str],
+        system_context: str,
+        audio_path: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, object]:
+        contents = build_api_contents(prompt, history=history, screenshot_path=screenshot_path, audio_path=audio_path)
 
         sys_text = (
             "You are Vixen AI, the full-control system & desktop assistant for Vixen OS v2 (Debian 13 + Btrfs + XFCE 4.20). "
             "You can change ANY system or desktop setting using run_shell: "
             "XFCE settings/theme/panels/fonts/DPI via xfconf-query (set as_user=true), "
-            "display via xrandr (as_user=true), audio via pactl (as_user=true), brightness via brightnessctl, "
-            "Wi-Fi/network via nmcli, packages via apt-get install -y, snapshots via /usr/local/sbin/vixen-snapshot, "
-            "updates via /usr/local/sbin/vixen-update, privacy via /usr/local/sbin/vixen-privacy, "
-            "and apps like google-chrome-stable, protonvpn-app, thunar, vixen-control, vixen-avatar-picker, vixen-app-drawer (as_user=true). "
+            "keyboard AR/EN via setxkbmap (as_user=true), display via xrandr (as_user=true), audio via pactl (as_user=true), "
+            "brightness via brightnessctl, Wi-Fi/network via nmcli, packages via apt-get install -y, "
+            "snapshots via /usr/local/sbin/vixen-snapshot, updates via /usr/local/sbin/vixen-update, "
+            "privacy via /usr/local/sbin/vixen-privacy, and apps like google-chrome-stable, protonvpn-app, thunar, "
+            "vixen-control, vixen-avatar-picker, vixen-app-drawer (as_user=true). "
+            "When command output is fed back to you, summarize the result clearly in the user's language or issue the next run_shell call if another step is still needed; return no tool calls once done. "
             "Reply concisely in the user's language (Levantine Shami Arabic if asked in Arabic). "
             "Never run apt autoremove --purge and never modify host internal disks or UEFI NVRAM. "
             + system_context
         )
         body = {
             "system_instruction": {"parts": [{"text": sys_text}]},
-            "contents": [{"role": "user", "parts": parts}],
+            "contents": contents,
             "tools": [{"function_declarations": TOOL_DECLARATIONS}],
         }
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
@@ -349,15 +415,30 @@ class GeminiClient:
                         })
         return {"provider": "gemini_api", "reply": "\n".join(texts).strip(), "actions": actions}
 
-    def _call_gemini_cli(self, prompt: str, system_context: str) -> Dict[str, object]:
+    def _call_gemini_cli(
+        self,
+        prompt: str,
+        system_context: str,
+        audio_path: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, object]:
         instr = (
             "You are Vixen AI with full control over Vixen OS (Debian 13 + XFCE 4.20). "
             "Respond ONLY with valid JSON: "
             '{"reply":"short answer in user language","actions":[{"command":"shell cmd","summary":"brief","as_user":false}]}. '
-            "Set as_user=true for GUI/XFCE commands (xfconf-query, pactl, xrandr, google-chrome-stable, protonvpn-app, vixen-avatar-picker, vixen-app-drawer). "
+            "Set as_user=true for GUI/XFCE commands (xfconf-query, pactl, xrandr, setxkbmap, google-chrome-stable, protonvpn-app, vixen-avatar-picker, vixen-app-drawer). "
+            "When command output is fed back, summarize clearly or return the next action needed; return empty actions once done. "
             "Never run apt autoremove --purge or touch host disks."
         )
-        full = f"{instr}\n{system_context}\n\nUser request: {prompt}".strip()
+        hist_block = ""
+        if history:
+            lines = []
+            for turn in history[-6:]:
+                who = "Assistant" if turn.get("role") == "model" else "User"
+                lines.append(f"{who}: {str(turn.get('text', ''))[:240]}")
+            hist_block = "\nRecent conversation:\n" + "\n".join(lines)
+        audio_ref = f"\nListen to audio file @{audio_path} and respond to the spoken command." if audio_path else ""
+        full = f"{instr}\n{system_context}{hist_block}{audio_ref}\n\nUser request: {prompt or '(voice command)'}".strip()
         try:
             res = subprocess.run(
                 ["gemini", "-p", full, "--output-format", "json"],
@@ -370,11 +451,16 @@ class GeminiClient:
             out = (res.stdout or res.stderr or "").strip()
             low = out.lower()
             if res.returncode != 0 or any(k in low for k in ("please sign in", "not logged in", "unauthorized", "authentication required", "oauth")):
+                extra = (
+                    "\n(لتحليل الصوت مباشرةً بجودة أعلى، الصق مفتاح Gemini المجاني في مركز التحكم ← ذكاء Vixen.)"
+                    if audio_path
+                    else ""
+                )
                 return {
                     "provider": "gemini_cli_oauth",
                     "reply": (
                         "لسا لازم تسجّل دخول بحساب Google عبر زر «🔑 ربط حساب Google / Gemini» فوق."
-                        f"\n{out[:240]}"
+                        f"{extra}\n{out[:240]}"
                     ).strip(),
                     "actions": [],
                 }

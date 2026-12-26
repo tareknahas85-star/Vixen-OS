@@ -4,7 +4,7 @@ Section: misc
 Priority: optional
 Architecture: all
 Maintainer: Tarek Nahas <tareknahas@live.com>
-Depends: xfce4, xfce4-whiskermenu-plugin, xfce4-pulseaudio-plugin, xfce4-power-manager-plugins, papirus-icon-theme, lightdm, lightdm-gtk-greeter, fonts-ibm-plex | fonts-noto-core, fonts-jetbrains-mono | fonts-dejavu-core
+Depends: xfce4, xfce4-whiskermenu-plugin, xfce4-pulseaudio-plugin, xfce4-power-manager-plugins, xfce4-xkb-plugin, papirus-icon-theme, lightdm, lightdm-gtk-greeter, fonts-ibm-plex | fonts-noto-core, fonts-jetbrains-mono | fonts-dejavu-core
 Description: Vixen OS v2 cyber-glass visual identity and theme assets
  Provides the unified Vixen OS v2 dark navy/cyan/orange design system across
  wallpaper, GTK stylesheet, design tokens, Picom compositor config, LightDM,

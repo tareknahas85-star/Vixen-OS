@@ -184,6 +184,113 @@ def daemon_call(payload: dict, timeout: float = 60.0) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
+MAX_AGENT_STEPS = 4
+UPDATE_MANIFEST_URL = "https://tareknahas85-star.github.io/Vixen-OS/apt/v2/manifest.json"
+
+
+class VoiceRecorder:
+    """Simple ALSA/PipeWire WAV recorder for Fox #4 voice commands."""
+
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen | None = None
+        self._path: str | None = None
+
+    @property
+    def recording(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def start(self) -> tuple[bool, str]:
+        if self.recording:
+            return (True, self._path or "")
+        fd, path = tempfile.mkstemp(prefix="vixen-voice-", suffix=".wav")
+        os.close(fd)
+        cmd: list[str] | None = None
+        if shutil.which("arecord"):
+            cmd = ["arecord", "-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "wav", path]
+        elif shutil.which("pw-record"):
+            cmd = ["pw-record", "--rate", "16000", "--channels", "1", path]
+        if cmd is None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            return (False, "No audio recorder found (arecord / pw-record).")
+        try:
+            self._proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self._path = path
+            return (True, path)
+        except Exception as exc:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            return (False, str(exc))
+
+    def stop(self) -> str | None:
+        proc = self._proc
+        path = self._path
+        self._proc = None
+        self._path = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if path and os.path.exists(path):
+            try:
+                if os.path.getsize(path) > 1000:
+                    return path
+                os.unlink(path)
+            except OSError:
+                pass
+        return None
+
+
+def check_for_vixen_update(manifest_url: str = UPDATE_MANIFEST_URL, installed_version: str | None = None) -> tuple[bool, str]:
+    """Compare installed vixen-core version against gh-pages manifest.json."""
+    import urllib.request  # noqa: PLC0415
+
+    local_ver = installed_version
+    if local_ver is None:
+        try:
+            local_ver = subprocess.check_output(
+                ["dpkg-query", "-W", "-f=${Version}", "vixen-core"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            ).strip()
+        except Exception:
+            return (False, "")
+    if not local_ver:
+        return (False, "")
+    try:
+        with urllib.request.urlopen(manifest_url, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        remote_ver = str(data.get("version") or "").strip()
+        if not remote_ver or remote_ver == local_ver:
+            return (False, "")
+        if shutil.which("dpkg"):
+            rc = subprocess.run(
+                ["dpkg", "--compare-versions", remote_ver, "gt", local_ver],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            ).returncode
+            return (rc == 0, remote_ver if rc == 0 else "")
+        return (remote_ver > local_ver, remote_ver if remote_ver > local_ver else "")
+    except Exception:
+        return (False, "")
+
+
 def _has_gemini_auth() -> bool:
     sys.path.insert(0, "/usr/lib")
     try:
@@ -242,8 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo  # noqa: PLC0415
 
     sys.path.insert(0, "/usr/lib")
-    from vixen_ai.config import load_api_key, load_config, save_config  # noqa: E402
-    from vixen_ai.gemini_client import GeminiClient  # noqa: E402
+    from vixen_ai.config import load_api_key, load_config, save_api_key, save_config  # noqa: E402
+    from vixen_ai.gemini_client import GeminiClient, looks_like_api_key  # noqa: E402
 
     # Load base Vixen CSS + guaranteed transparent window overrides
     screen_default = Gdk.Screen.get_default()
@@ -319,10 +426,16 @@ def main(argv: list[str] | None = None) -> int:
                 self.set_visual(visual)
 
             self.cfg = load_config()
-            self.mode = str(self.cfg.get("mode", "guarded"))
+            self.mode = str(self.cfg.get("mode", "full_auto"))
             self.last_snapshot_id: str | None = None
             self.pending_action: dict | None = None
             self.mode_buttons: dict[str, Gtk.Button] = {}
+            self.chat_history: list[dict[str, str]] = []
+            self.cancel_event = threading.Event()
+            self.recorder = VoiceRecorder()
+            self.mic_timeout_id: int | None = None
+            self.pending_screenshot: str | None = None
+            self.pending_update_ver = ""
 
             root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             root.set_border_width(12)
@@ -349,6 +462,12 @@ def main(argv: list[str] | None = None) -> int:
             btn_close.get_style_context().add_class("vixen-chip-btn")
             btn_close.connect("clicked", lambda *_: self.hide())
             hdr.pack_end(btn_close, False, False, 0)
+
+            btn_clear = Gtk.Button(label="🧹")
+            btn_clear.set_tooltip_text("مسح المحادثة" if self.ar else "Clear chat history")
+            btn_clear.get_style_context().add_class("vixen-chip-btn")
+            btn_clear.connect("clicked", self._on_clear_history)
+            hdr.pack_end(btn_clear, False, False, 0)
 
             btn_stop = Gtk.Button(label="⏹ إيقاف" if self.ar else "⏹ Stop")
             btn_stop.get_style_context().add_class("vixen-btn-danger")
@@ -386,16 +505,53 @@ def main(argv: list[str] | None = None) -> int:
             self.auth_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-google-auth"]))
             root.pack_start(self.auth_btn, False, False, 0)
 
-            # 4. Prompt Input Row
-            in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            # 3b. Auto-Update Available Banner (hidden unless newer version detected)
+            self.update_btn = Gtk.Button(
+                label="⬆ يتوفر تحديث جديد لـ Vixen OS — اضغط للتحديث"
+                if self.ar
+                else "⬆ Vixen OS update available — click to install"
+            )
+            self.update_btn.get_style_context().add_class("vixen-btn-primary")
+            self.update_btn.get_style_context().add_class("vixen-chip-btn")
+            self.update_btn.connect(
+                "clicked",
+                lambda *_: subprocess.Popen(
+                    ["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote('/usr/local/sbin/vixen-update apply && /usr/local/bin/vixen-theme-apply --force; read -r -p Done')}"]
+                ),
+            )
+            root.pack_start(self.update_btn, False, False, 0)
+
+            # 3c. Pending Region Screenshot Attachment Chip
+            self.attach_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.attach_lbl = Gtk.Label(label="📎 لقطة مقصوصة جاهزة" if self.ar else "📎 Cropped screenshot ready", xalign=0.0)
+            self.attach_lbl.get_style_context().add_class("vixen-caption")
+            btn_rm_attach = Gtk.Button(label="✕")
+            btn_rm_attach.get_style_context().add_class("vixen-chip-btn")
+            btn_rm_attach.connect("clicked", lambda *_: self._clear_attachment())
+            self.attach_bar.pack_start(self.attach_lbl, True, True, 0)
+            self.attach_bar.pack_end(btn_rm_attach, False, False, 0)
+            root.pack_start(self.attach_bar, False, False, 0)
+
+            # 4. Prompt Input Row (Entry + Voice Mic + Region Crop + Full Screen + Send)
+            in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
             self.entry = Gtk.Entry()
             self.entry.set_placeholder_text(
-                "اسألني أو اكتب أمر..." if self.ar else "Ask or type a command..."
+                "اسألني، اكتب أمر، أو الصق مفتاح AIza..." if self.ar else "Ask, type a command, or paste AIza..."
             )
             self.entry.connect("activate", lambda *_: self._submit())
 
+            self.btn_mic = Gtk.ToggleButton(label="🎤")
+            self.btn_mic.set_tooltip_text("أمر صوتي (Google Gemini)" if self.ar else "Voice command (Google Gemini)")
+            self.btn_mic.get_style_context().add_class("vixen-chip-btn")
+            self.btn_mic.connect("toggled", self._on_mic_toggled)
+
+            btn_crop = Gtk.Button(label="✂️")
+            btn_crop.set_tooltip_text("قص جزء من الشاشة" if self.ar else "Capture region screenshot")
+            btn_crop.get_style_context().add_class("vixen-chip-btn")
+            btn_crop.connect("clicked", self._on_capture_region)
+
             self.btn_screen = Gtk.ToggleButton(label="📷")
-            self.btn_screen.set_tooltip_text("افحص الشاشة" if self.ar else "Analyze screen")
+            self.btn_screen.set_tooltip_text("افحص الشاشة" if self.ar else "Analyze full screen")
             self.btn_screen.get_style_context().add_class("vixen-chip-btn")
 
             btn_go = Gtk.Button(label="◀" if self.ar else "▶")
@@ -403,6 +559,8 @@ def main(argv: list[str] | None = None) -> int:
             btn_go.connect("clicked", lambda *_: self._submit())
 
             in_row.pack_start(self.entry, True, True, 0)
+            in_row.pack_start(self.btn_mic, False, False, 0)
+            in_row.pack_start(btn_crop, False, False, 0)
             in_row.pack_start(self.btn_screen, False, False, 0)
             in_row.pack_start(btn_go, False, False, 0)
             root.pack_start(in_row, False, False, 0)
@@ -527,6 +685,10 @@ def main(argv: list[str] | None = None) -> int:
             self.show_all()
             self.confirm_bar.hide()
             self.rb_bar.hide()
+            if not self.pending_update_ver:
+                self.update_btn.hide()
+            if not self.pending_screenshot:
+                self.attach_bar.hide()
             self.refresh_auth_banner()
             self.present()
             self.entry.grab_focus()
@@ -582,7 +744,106 @@ def main(argv: list[str] | None = None) -> int:
             self.entry.set_text(text)
             self._submit()
 
+        def _on_clear_history(self, _btn) -> None:
+            self.chat_history.clear()
+            buf = self.log_view.get_buffer()
+            buf.set_text(
+                "🧹 تم مسح سجل المحادثة. جاهز لطلب جديد!\n"
+                if self.ar
+                else "🧹 Chat history cleared. Ready for a new request!\n"
+            )
+
+        def _clear_attachment(self) -> None:
+            if self.pending_screenshot and os.path.exists(self.pending_screenshot):
+                try:
+                    os.unlink(self.pending_screenshot)
+                except OSError:
+                    pass
+            self.pending_screenshot = None
+            self.attach_bar.hide()
+
+        def _on_capture_region(self, _btn) -> None:
+            if not shutil.which("scrot"):
+                self._append("[error] scrot is not installed")
+                return
+            self.hide()
+
+            def crop_worker() -> None:
+                fd, path = tempfile.mkstemp(prefix="vixen-crop-", suffix=".png")
+                os.close(fd)
+                ok = False
+                try:
+                    time.sleep(0.25)
+                    res = subprocess.run(
+                        ["scrot", "-s", "-o", path],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=60,
+                        check=False,
+                    )
+                    ok = res.returncode == 0 and os.path.exists(path) and os.path.getsize(path) > 100
+                except Exception:
+                    ok = False
+                if not ok and os.path.exists(path):
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+
+                def done() -> None:
+                    self.open_popup()
+                    if ok:
+                        self._clear_attachment()
+                        self.pending_screenshot = path
+                        self.attach_bar.show()
+                    else:
+                        self._append("[crop cancelled]" if not self.ar else "[تم إلغاء القص]")
+
+                GLib.idle_add(done)
+
+            threading.Thread(target=crop_worker, daemon=True).start()
+
+        def _on_mic_toggled(self, btn: Gtk.ToggleButton) -> None:
+            if btn.get_active():
+                ok, info = self.recorder.start()
+                if not ok:
+                    btn.set_active(False)
+                    self._append(f"[mic error] {info}")
+                    return
+                btn.set_label("⏹")
+                btn.get_style_context().add_class("vixen-btn-danger")
+                write_companion_state("working", "عم اسمعك... 🎤" if self.ar else "Listening... 🎤")
+                if self.mic_timeout_id is not None:
+                    GLib.source_remove(self.mic_timeout_id)
+                self.mic_timeout_id = GLib.timeout_add_seconds(30, lambda: (btn.set_active(False), False)[1])
+            else:
+                if self.mic_timeout_id is not None:
+                    GLib.source_remove(self.mic_timeout_id)
+                    self.mic_timeout_id = None
+                btn.set_label("🎤")
+                btn.get_style_context().remove_class("vixen-btn-danger")
+                wav_path = self.recorder.stop()
+                write_companion_state("idle", "")
+                if not wav_path:
+                    self._append("ما تسجّل صوت واضح." if self.ar else "No audio captured.")
+                    return
+                self._submit(audio_path=wav_path)
+
+        def show_update_available(self, version: str) -> None:
+            self.pending_update_ver = version
+            self.update_btn.set_label(
+                f"⬆ تحديث جديد متاح ({version}) — اضغط للتثبيت"
+                if self.ar
+                else f"⬆ Update available ({version}) — click to install"
+            )
+            if self.get_visible():
+                self.update_btn.show()
+
         def _on_stop(self, _btn) -> None:
+            self.cancel_event.set()
+            if self.recorder.recording:
+                self.btn_mic.set_active(False)
+
             def stop_worker() -> None:
                 try:
                     res = daemon_call({"action": "kill"}, timeout=5.0)
@@ -593,74 +854,145 @@ def main(argv: list[str] | None = None) -> int:
 
             threading.Thread(target=stop_worker, daemon=True).start()
 
-        def _submit(self) -> None:
+        def _submit(self, audio_path: str | None = None) -> None:
             prompt = self.entry.get_text().strip()
-            if not prompt:
+            if not prompt and not audio_path:
                 return
             self.entry.set_text("")
+            self.cancel_event.clear()
+
+            # Allow pasting a Gemini API key directly inside Fox #4!
+            if not audio_path and looks_like_api_key(prompt):
+                try:
+                    save_api_key(prompt)
+                    cfg = load_config()
+                    cfg["provider"] = "gemini_api"
+                    save_config(cfg)
+                    self.cfg = cfg
+                    self.refresh_auth_banner()
+                    self._append(
+                        "✓ تم حفظ مفتاح Gemini API وتفعيله بنجاح! جاهز هلق لكل أوامرك."
+                        if self.ar
+                        else "✓ Gemini API key saved & activated! Ready for full AI control."
+                    )
+                except Exception as exc:
+                    self._append(f"[key error] {exc}")
+                return
+
             self.progress.set_fraction(0.18)
-            self._append(f"\n> {prompt}")
+            label_prompt = prompt if prompt else ("🎤 [أمر صوتي]" if self.ar else "🎤 [voice command]")
+            self._append(f"\n> {label_prompt}")
             self.confirm_bar.hide()
             self.cfg = load_config()
             self.mode = str(self.cfg.get("mode", self.mode))
             write_companion_state("thinking", "عم فكّر..." if self.ar else "Thinking...")
             with_scr = self.btn_screen.get_active()
+            attached_scr = self.pending_screenshot
+            self.pending_screenshot = None
+            self.attach_bar.hide()
 
             def worker() -> None:
                 final_state = "idle"
                 final_msg = ""
-                scr_path = None
+                temp_scr = None
                 try:
-                    if with_scr and shutil.which("scrot"):
-                        fd, scr_path = tempfile.mkstemp(suffix=".png", prefix="vixen-fox-")
+                    scr_path = attached_scr
+                    if not scr_path and with_scr and shutil.which("scrot"):
+                        fd, temp_scr = tempfile.mkstemp(suffix=".png", prefix="vixen-fox-")
                         os.close(fd)
                         subprocess.run(
-                            ["scrot", "-o", scr_path],
+                            ["scrot", "-o", temp_scr],
                             check=False,
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL,
                             timeout=10,
                         )
+                        scr_path = temp_scr
+
                     client = GeminiClient(
                         provider=str(self.cfg.get("provider", "offline_local")),
                         model=str(self.cfg.get("model", "gemini-2.5-flash")),
                         api_key=load_api_key(),
                         local_llm_url=str(self.cfg.get("local_llm_url", "")),
                     )
-                    GLib.idle_add(self.progress.set_fraction, 0.45)
                     sys_ctx = (
                         f"User: {os.environ.get('USER', 'user')}. Desktop: XFCE 4.20. "
-                        "Available tools: xfconf-query, pactl, brightnessctl, nmcli, xrandr, "
+                        "Available tools: xfconf-query, setxkbmap, pactl, brightnessctl, nmcli, xrandr, "
                         "google-chrome-stable, protonvpn-app, vixen-app-drawer, vixen-avatar-picker, "
                         "vixen-control, vixen-update, vixen-snapshot, vixen-privacy."
                     )
-                    resp = client.ask(prompt, screenshot_path=scr_path, system_context=sys_ctx)
-                    reply = str(resp.get("reply", "")).strip()
-                    if reply:
-                        GLib.idle_add(self._append, reply)
-                    actions = resp.get("actions") or []
-                    if not actions:
-                        return
-                    for act in actions:
-                        st, msg = self._exec_action(act, approved=False)
-                        final_state, final_msg = st, msg
+
+                    cur_prompt = prompt
+                    cur_scr = scr_path
+                    cur_audio = audio_path
+                    if not cur_audio:
+                        self.chat_history.append({"role": "user", "text": prompt})
+                    else:
+                        self.chat_history.append({"role": "user", "text": prompt or "(voice command)"})
+                    self.chat_history = self.chat_history[-12:]
+
+                    for step in range(MAX_AGENT_STEPS):
+                        if self.cancel_event.is_set():
+                            break
+                        GLib.idle_add(self.progress.set_fraction, min(0.85, 0.30 + step * 0.16))
+                        resp = client.ask(
+                            cur_prompt,
+                            screenshot_path=cur_scr,
+                            audio_path=cur_audio,
+                            system_context=sys_ctx,
+                            history=self.chat_history[:-1] if step == 0 else self.chat_history,
+                        )
+                        # Only send media attachments on the very first turn
+                        cur_scr = None
+                        cur_audio = None
+
+                        provider = str(resp.get("provider", ""))
+                        reply = str(resp.get("reply", "")).strip()
+                        if reply:
+                            GLib.idle_add(self._append, reply)
+                            self.chat_history.append({"role": "model", "text": reply[:600]})
+                            self.chat_history = self.chat_history[-12:]
+
+                        actions = resp.get("actions") or []
+                        if not actions:
+                            break
+
+                        outputs: list[str] = []
+                        needs_approval = False
+                        for act in actions:
+                            if self.cancel_event.is_set():
+                                break
+                            st, msg, raw_out, blocked = self._exec_action(act, approved=False)
+                            final_state, final_msg = st, msg
+                            if blocked:
+                                needs_approval = True
+                                break
+                            outputs.append(f"$ {act['command']}\n{raw_out[:1200]}")
+
+                        if needs_approval or self.cancel_event.is_set() or provider not in {"gemini_api", "gemini_cli_oauth"}:
+                            break
+                        if step < MAX_AGENT_STEPS - 1 and outputs:
+                            cur_prompt = "[Tool Output]\n" + "\n---\n".join(outputs) + "\n\nSummarize clearly for the user or call the next run_shell if still needed."
+                            self.chat_history.append({"role": "user", "text": cur_prompt[:800]})
+                            self.chat_history = self.chat_history[-12:]
                 except Exception as exc:
                     final_state = "alert"
                     final_msg = "صار خطأ" if self.ar else "Error"
                     GLib.idle_add(self._append, f"[error] {exc}")
                 finally:
-                    if scr_path and os.path.exists(scr_path):
-                        try:
-                            os.unlink(scr_path)
-                        except OSError:
-                            pass
+                    for fp in (temp_scr, attached_scr, audio_path):
+                        if fp and os.path.exists(fp):
+                            try:
+                                os.unlink(fp)
+                            except OSError:
+                                pass
                     write_companion_state(final_state, final_msg)
                     GLib.idle_add(self.progress.set_fraction, 1.0)
                     GLib.idle_add(self.refresh_auth_banner)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def _exec_action(self, act: dict, approved: bool) -> tuple[str, str]:
+        def _exec_action(self, act: dict, approved: bool) -> tuple[str, str, str, bool]:
             write_companion_state("working", "عم نفّذ..." if self.ar else "Working...")
             GLib.idle_add(self.progress.set_fraction, 0.72)
             user_env = {
@@ -687,7 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"{res.get('reason')}\nCMD: {act['command']}",
                 )
                 GLib.idle_add(self.confirm_bar.show)
-                return ("alert", "بانتظار موافقتك" if self.ar else "Needs Approval")
+                return ("alert", "بانتظار موافقتك" if self.ar else "Needs Approval", "", True)
             if res.get("snapshot_id"):
                 self.last_snapshot_id = str(res["snapshot_id"])
                 GLib.idle_add(self.rb_lbl.set_text, f"Snapshot: {self.last_snapshot_id}")
@@ -696,8 +1028,8 @@ def main(argv: list[str] | None = None) -> int:
             tag = res.get("code") or ("ok" if res.get("ok") else "error")
             GLib.idle_add(self._append, f"[{tag}] {out}" if out else f"[{tag}]")
             if res.get("ok"):
-                return ("idle", "")
-            return ("alert", "راجع النتيجة" if self.ar else "Check Output")
+                return ("idle", "", out, False)
+            return ("alert", "راجع النتيجة" if self.ar else "Check Output", out, False)
 
         def _approve_pending(self) -> None:
             act = self.pending_action
@@ -709,7 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
             def approve_worker() -> None:
                 st, msg = "idle", ""
                 try:
-                    st, msg = self._exec_action(act, approved=True)
+                    st, msg, _raw, _blk = self._exec_action(act, approved=True)
                 except Exception as exc:
                     st, msg = "alert", "صار خطأ" if self.ar else "Error"
                     GLib.idle_add(self._append, f"[error] {exc}")
@@ -818,6 +1150,21 @@ def main(argv: list[str] | None = None) -> int:
 
             self._start_control_server()
             GLib.timeout_add(65, self._tick)
+            GLib.timeout_add_seconds(25, self._schedule_update_check)
+            GLib.timeout_add_seconds(4 * 3600, self._schedule_update_check)
+
+        def _schedule_update_check(self) -> bool:
+            def bg() -> None:
+                has_upd, ver = check_for_vixen_update()
+                if has_upd and ver:
+                    write_companion_state(
+                        "alert",
+                        "في تحديث جديد! ✨" if self.ar else "Update ready! ✨",
+                    )
+                    GLib.idle_add(self.popup.show_update_available, ver)
+
+            threading.Thread(target=bg, daemon=True).start()
+            return False
 
         def _apply_rgba_visual(self, screen: Gdk.Screen) -> None:
             visual = screen.get_rgba_visual()
