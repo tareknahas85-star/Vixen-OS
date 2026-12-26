@@ -1,32 +1,32 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612261456.994ec9c",
-  "commit": "994ec9c",
-  "published_at": "2026-12-26T14:56:25Z",
+  "version": "2.0.0~git202612261503.0b5e1fb",
+  "commit": "0b5e1fb",
+  "published_at": "2026-12-26T15:03:18Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612261456.994ec9c",
-      "filename": "vixen-ai_2.0.0~git202612261456.994ec9c_all.deb",
-      "sha256": "654707bd300cd243cfa4afde637bfb964991a9955a943602b86b5894e9042346",
-      "size": 112786
+      "version": "2.0.0~git202612261503.0b5e1fb",
+      "filename": "vixen-ai_2.0.0~git202612261503.0b5e1fb_all.deb",
+      "sha256": "44d080ed949f6a8e42841c9f58cca92fc99b5729a93b0f062692ff9880bceee1",
+      "size": 112806
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612261456.994ec9c",
-      "filename": "vixen-apps_2.0.0~git202612261456.994ec9c_all.deb",
-      "sha256": "28e17cfa681a0fa967b653834df4a6043a8c64473b8c48776fda67702284c557",
-      "size": 61784
+      "version": "2.0.0~git202612261503.0b5e1fb",
+      "filename": "vixen-apps_2.0.0~git202612261503.0b5e1fb_all.deb",
+      "sha256": "e85c17e9d857d4fad5b651f8f4ffc38b86310c612904214d1f945ff55ecca7c3",
+      "size": 61800
     },
     "vixen-core": {
-      "version": "2.0.0~git202612261456.994ec9c",
-      "filename": "vixen-core_2.0.0~git202612261456.994ec9c_all.deb",
-      "sha256": "648dc689e8918ee063eab10b6a0581bbbe39cb5b23cedb29b5fc0826bf118861",
+      "version": "2.0.0~git202612261503.0b5e1fb",
+      "filename": "vixen-core_2.0.0~git202612261503.0b5e1fb_all.deb",
+      "sha256": "0796d06958026397c983500f5c9225308ae6624cf063ecf3dfa8ef72b8c4717f",
       "size": 36286
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612261456.994ec9c",
-      "filename": "vixen-theme_2.0.0~git202612261456.994ec9c_all.deb",
-      "sha256": "69db9e52465251561119ddd3b04a0448a2ea7e4c0edee301e08e9857a8a1a034",
-      "size": 1065778
+      "version": "2.0.0~git202612261503.0b5e1fb",
+      "filename": "vixen-theme_2.0.0~git202612261503.0b5e1fb_all.deb",
+      "sha256": "c7cd9a08ecfc5406f8b02531b7fc712b3e1a75edebb5bde90652c0852b38cced",
+      "size": 1065782
     }
   }
 }
