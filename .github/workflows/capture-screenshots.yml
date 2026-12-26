@@ -193,33 +193,42 @@ jobs:
           sleep 3
           ls -la "${XDG_RUNTIME_DIR}/vixen-companion.sock" || true
 
-          # 1. Live Desktop + Fox #4 + Inline AI Popup
-          timeout 5 /usr/local/bin/vixen-companion --toggle || true
-          sleep 4
+          # 1. Live Desktop + Fox #4 + Inline AI Popup (toggle cleanly via Unix socket)
+          python3 - <<'PY'
+          import os, socket
+          sock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "vixen-companion.sock")
+          with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+              s.settimeout(3)
+              s.connect(sock_path)
+              s.sendall(b'{"action":"toggle"}\n')
+              s.recv(128)
+          PY
+          sleep 5
           scrot -o /var/tmp/vixen-shots/01-desktop-fox-ai.png
-          timeout 5 /usr/local/bin/vixen-companion --toggle || true
-          sleep 1
+          # Hide companion & popup so shots 2, 3, and 4 are clean unobstructed windows
+          pkill -f '/usr/local/bin/vixen-companion' || true
+          sleep 2
 
           # 2. Modern App Drawer
           /usr/local/bin/vixen-app-drawer >/var/tmp/vixen-shots/drawer.log 2>&1 &
           DRAW_PID=$!
-          sleep 4
+          sleep 10
           scrot -o /var/tmp/vixen-shots/02-app-drawer.png
           kill "$DRAW_PID" 2>/dev/null || pkill -f vixen-app-drawer || true
-          sleep 1
+          sleep 2
 
-          # 3. Control Center (switch to Vixen AI tab via Down arrow so API key box shows too? Overview is great!)
+          # 3. Control Center
           /usr/local/bin/vixen-control >/var/tmp/vixen-shots/control.log 2>&1 &
           CTRL_PID=$!
-          sleep 4
+          sleep 10
           scrot -o /var/tmp/vixen-shots/03-control-center.png
           kill "$CTRL_PID" 2>/dev/null || pkill -f vixen-control || true
-          sleep 1
+          sleep 2
 
           # 4. Fox #4 Avatar Studio (7 poses)
           /usr/local/bin/vixen-avatar-picker >/var/tmp/vixen-shots/avatar.log 2>&1 &
           AV_PID=$!
-          sleep 4
+          sleep 10
           scrot -o /var/tmp/vixen-shots/04-avatar-studio.png
           kill "$AV_PID" 2>/dev/null || pkill -f vixen-avatar-picker || true
           sleep 1
