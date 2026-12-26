@@ -168,43 +168,58 @@ jobs:
           #!/usr/bin/env bash
           set +e
           exec > /var/tmp/vixen-shots/desktop-capture.log 2>&1
-          for _i in $(seq 1 40); do
-            if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -f '/usr/local/bin/vixen-companion' >/dev/null 2>&1; then
-              break
-            fi
+          export DISPLAY="${DISPLAY:-:0}"
+          export XAUTHORITY="${XAUTHORITY:-/home/vixen/.Xauthority}"
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          echo "Starting desktop capture as $(id) DISPLAY=$DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+
+          # Wait for xfce4-panel
+          for _i in $(seq 1 45); do
+            pgrep -x xfce4-panel >/dev/null 2>&1 && break
             sleep 1
           done
           sleep 6
           xrandr -s 1280x800 2>/dev/null || true
           sleep 2
 
-          # 1. Live Desktop + Fox #4 + Inline AI Popup
-          /usr/local/bin/vixen-companion --toggle
+          # Ensure vixen-companion is running and listening on its control socket
+          if [ ! -S "${XDG_RUNTIME_DIR}/vixen-companion.sock" ]; then
+            /usr/local/bin/vixen-companion >/var/tmp/vixen-shots/companion.log 2>&1 &
+          fi
+          for _i in $(seq 1 30); do
+            [ -S "${XDG_RUNTIME_DIR}/vixen-companion.sock" ] && break
+            sleep 1
+          done
           sleep 3
+          ls -la "${XDG_RUNTIME_DIR}/vixen-companion.sock" || true
+
+          # 1. Live Desktop + Fox #4 + Inline AI Popup
+          timeout 5 /usr/local/bin/vixen-companion --toggle || true
+          sleep 4
           scrot -o /var/tmp/vixen-shots/01-desktop-fox-ai.png
-          /usr/local/bin/vixen-companion --toggle
+          timeout 5 /usr/local/bin/vixen-companion --toggle || true
           sleep 1
 
           # 2. Modern App Drawer
-          /usr/local/bin/vixen-app-drawer &
+          /usr/local/bin/vixen-app-drawer >/var/tmp/vixen-shots/drawer.log 2>&1 &
           DRAW_PID=$!
-          sleep 3
+          sleep 4
           scrot -o /var/tmp/vixen-shots/02-app-drawer.png
           kill "$DRAW_PID" 2>/dev/null || pkill -f vixen-app-drawer || true
           sleep 1
 
-          # 3. Control Center (AI page with prominent Gemini API Key box!)
-          /usr/local/bin/vixen-control &
+          # 3. Control Center (switch to Vixen AI tab via Down arrow so API key box shows too? Overview is great!)
+          /usr/local/bin/vixen-control >/var/tmp/vixen-shots/control.log 2>&1 &
           CTRL_PID=$!
-          sleep 3
+          sleep 4
           scrot -o /var/tmp/vixen-shots/03-control-center.png
           kill "$CTRL_PID" 2>/dev/null || pkill -f vixen-control || true
           sleep 1
 
           # 4. Fox #4 Avatar Studio (7 poses)
-          /usr/local/bin/vixen-avatar-picker &
+          /usr/local/bin/vixen-avatar-picker >/var/tmp/vixen-shots/avatar.log 2>&1 &
           AV_PID=$!
-          sleep 3
+          sleep 4
           scrot -o /var/tmp/vixen-shots/04-avatar-studio.png
           kill "$AV_PID" 2>/dev/null || pkill -f vixen-avatar-picker || true
           sleep 1
