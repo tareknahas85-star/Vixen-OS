@@ -4,6 +4,26 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.0.0] — 2026-12-26
+
+First stable release of **Vixen OS v2** — AI-Native Portable Debian 13 (`trixie`) with interactive Fox #4 desktop companion, full Gemini system control, pre-installed Google Chrome & Proton VPN, and instant Btrfs rollback.
+
+### شو الجديد بالنسخة الرسمية v2.0.0 (بالشامي)
+- **الثعلب التفاعلي (`Fox #4`) على سطح المكتب:** شفافية حقيقية بكومبوزيتور XFWM4 الأصلي، خط عربي متصل RTL عبر `PangoCairo`، وبطاقة زجاجية منبثقة من الثعلب نفسه (بدل نافذة HUD منفصلة).
+- **مايكروفون 🎤 وقص شاشة ✂️ وذاكرة محادثة:** أوامر صوتية عبر Google Gemini، قص جزء من الشاشة وإرفاقو مباشرة، ذاكرة 12 رسالة مع حلقة تنفيذ متعدّدة الخطوات (`Agentic Loop`)، وتنبيه تلقائي بس يتوفّر تحديث جديد.
+- **تحكم كامل بكل الجهاز والإعدادات + مفتاح Gemini واضح:** الوضع الافتراضي `full_auto` مع 4 حواجز أمان صامتة، تنفيذ أوامر سطح المكتب/XFCE عبر `runuser`، حقل لصق واختبار مفتاح `AIza...` واضح في مركز التحكم ونافذة `vixen-google-auth` وداخل بطاقة الثعلب، ودعم أوامر تنفيذية عبر `gemini-cli` OAuth.
+- **واجهة `Vixen-CyberGlass` متكاملة:** أزرار نوافذ `20×20` شفافة، **درج برامج عصري (`vixen-app-drawer`، `Super + D`)** بدل قائمة Start القديمة، **استوديو 7 وضعيات لصور الثعلب (`vixen-avatar-picker`)** مع symlink لـ `mugshot`، مؤشر **`AR/EN` (`Alt + Shift`)** بالشريط العلوي، صفحة **اللغة والشاشة** كاملة (DPI 100/125/150% + كيبورد + لغة)، وشاشة قفل ودخول بزوايا ناعمة.
+- **تطبيقات أساسية جاهزة:** **Google Chrome** (المتصفح الافتراضي) و**Proton VPN** مثبّتين مسبقاً في الصورة الرسمية، مع تثبيت `Gdk 3.0` بكل تطبيقات Vixen الـ 7 لتجنّب تعارض `Gdk 4.0`.
+- **تثبيت أسهل وتحديث مباشر:** `Vixen-Installer.exe` بخوارزمية تحميل متوازي واستئناف + فحص SHA-256 + تحقق كتابة عكسي (Rufus-style deferred Chunk 0)، وقناتَي تحديث `stable` و`v2` على `gh-pages`.
+
+### Added & Fixed (English)
+- **Interactive Fox #4 (`vixen-companion`)**: Unconditional RGBA visual + `composited-changed`, native XFWM4 compositor, `PangoCairo` Arabic RTL shaping, inline `FoxPopup`, single-instance control socket, `VoiceRecorder` (`arecord`/`pw-record`), region crop (`scrot -s`), 12-turn chat history, 4-step agentic loop, inline `AIza...` key auto-save, and background update checker.
+- **Full System & Desktop AI Control**: `vixen-execd` desktop `runuser` bridge with env forwarding, `gemini_client.py` `extract_cli_actions()`, `looks_like_api_key()`, `build_api_contents()` (multimodal `image/png` + `audio/wav`), expanded Shami/English offline intents, and `config.py` vault `PermissionError` fallback with `full_auto` default.
+- **Desktop Polish (`vixen-theme` & `vixen-apps`)**: 36 regenerated `20×20` transparent XFWM4 button XPMs, `vixen-app-drawer` replacing Whisker Menu, `vixen-avatar-picker` with 7 circular Fox #4 PNGs + default `/etc/skel/.face` + `mugshot` alias, `xfce4-xkb-plugin` + `keyboard-layout.xml` (`us,ara`, `grp:alt_shift_toggle`), complete Display/DPI/Language/Keyboard page in `vixen-control`, rounded LightDM & `xfce4-screensaver` lock CSS, hidden default desktop partition clutter icons.
+- **Default Apps & Release Pipeline**: Pre-installed Google Chrome Stable and Proton VPN (`proton-vpn-gnome-desktop` + `libayatana-appindicator3-1`), explicit `gi.require_version("Gdk", "3.0")` pin across all 7 GTK3 apps, `xz -T0 -9` + `/root/.npm` cleanup keeping `.img.xz` safely under GitHub's 2 GiB asset limit, and full stable tag release support (`main` + `--latest` + `apt/stable`).
+
+---
+
 ## [2.0.0-alpha1] — 2026-12-20
 
 Complete architectural redesign focused on daily reliability, visual polish, and AI-native system control.

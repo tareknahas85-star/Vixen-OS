@@ -2,10 +2,10 @@ name: Build Vixen OS v2
 
 on:
   push:
-    branches: [v2]
+    branches: [main, v2]
     tags: ["v2*"]
   pull_request:
-    branches: [v2]
+    branches: [main, v2]
   workflow_dispatch:
     inputs:
       profile:
@@ -106,10 +106,13 @@ jobs:
             packages/vixen-apps/usr/lib/vixen_apps/*.py \
             packages/vixen-apps/usr/local/bin/vixen-setup \
             packages/vixen-apps/usr/local/bin/vixen-control \
+            packages/vixen-apps/usr/local/bin/vixen-app-drawer \
+            packages/vixen-apps/usr/local/bin/vixen-avatar-picker \
             packages/vixen-ai/usr/lib/vixen_ai/*.py \
             packages/vixen-ai/usr/local/sbin/vixen-execd \
             packages/vixen-ai/usr/local/bin/vixen-ai-ctl \
             packages/vixen-ai/usr/local/bin/vixen-companion \
+            packages/vixen-ai/usr/local/bin/vixen-google-auth \
             packages/vixen-ai/usr/local/bin/vixen-hud
 
       - name: Run unit tests
@@ -190,9 +193,10 @@ jobs:
 
       - name: Build debug test image
         env:
-          PROFILE: ${{ inputs.profile || 'core' }}
-          VERSION: ${{ inputs.version || '2.0.0-alpha1' }}
+          PROFILE: ${{ inputs.profile || (startsWith(github.ref, 'refs/tags/v2') && 'full' || 'core') }}
+          VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v2') && github.ref_name || '2.0.0-alpha1') }}
         run: |
+          VERSION="${VERSION#v}"
           sudo bash build/v2/build-image.sh \
             --profile "$PROFILE" \
             --version "$VERSION" \
@@ -208,9 +212,10 @@ jobs:
       - name: Build clean release image (.img.xz + SHA256SUMS)
         if: ${{ inputs.build_release_image == true || startsWith(github.ref, 'refs/tags/v2') }}
         env:
-          PROFILE: ${{ inputs.profile || 'core' }}
-          VERSION: ${{ inputs.version || '2.0.0-alpha1' }}
+          PROFILE: ${{ inputs.profile || (startsWith(github.ref, 'refs/tags/v2') && 'full' || 'core') }}
+          VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v2') && github.ref_name || '2.0.0-alpha1') }}
         run: |
+          VERSION="${VERSION#v}"
           sudo rm -f out/vixen-test.img
           sudo bash build/v2/build-image.sh \
             --profile "$PROFILE" \
@@ -300,7 +305,7 @@ jobs:
           git -C "$WORK" push origin gh-pages
 
   publish-release:
-    name: Publish GitHub Pre-Release (Installer + Image)
+    name: Publish GitHub Release (Installer + Image)
     needs: [validate, build-and-test, build-installer]
     if: ${{ inputs.publish_prerelease == true || startsWith(github.ref, 'refs/tags/v2') }}
     runs-on: ubuntu-latest
@@ -319,47 +324,64 @@ jobs:
           name: vixen-v2-windows-installer
           path: dist
 
-      - name: Update SHA256SUMS & publish pre-release
+      - name: Update SHA256SUMS & publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag || github.ref_name || 'v2.0.0-alpha1' }}
+          TAG: ${{ inputs.release_tag || github.ref_name || 'v2.0.0' }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum -- *.img.xz Vixen-Installer.exe > SHA256SUMS)
           cat dist/SHA256SUMS
 
+          IS_PRE=0
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*) IS_PRE=1 ;;
+          esac
+
           cat > /tmp/release-notes.md <<'NOTES'
           ## تثبيت سريع بخطوة وحدة (Windows)
           1. نزّل **`Vixen-Installer.exe`** من تحت وشغّلو.
-          2. وصّل فلاشة USB (16GB أو أكتر) واختارها — **كل شي عليها رح ينمسح**.
+          2. وصّل فلاشة USB أو كرت ذاكرة SD (16GB أو أكتر) واختارها — **كل شي عليها رح ينمسح**.
           3. اكبس **«ابدأ التثبيت»**: الأداة بتفحص صحة الفلاشة، بتحمّل الصورة من GitHub وتتحقق من `SHA-256`، بتفكها وتكتبها وتتحقق منها بايت-ببايت، ولما تخلص بتكتبلك **دن!**.
 
-          *(تقدر كمان تستخدم التحديث المباشر بعد ما يقلّع النظام بدون إعادة حرق: `sudo vixen-update apply` أو من مركز التحكم.)*
+          *(بعد ما يقلّع النظام، فيك تحدّث مباشرة من GitHub بدون إعادة حرق عبر زر **«فحص وتحديث Vixen OS»** في مركز التحكم أو بأمر `sudo vixen-update apply`.)*
 
           ---
 
           ## One-Click Install (Windows)
           1. Download **`Vixen-Installer.exe`** below and run it.
-          2. Plug in a 16 GB+ USB drive and select it (**all data on it will be erased**).
+          2. Plug in a 16 GB+ USB drive or SD card and select it (**all data on it will be erased**).
           3. Click **Start Install** — it health-checks the drive, downloads & verifies the image, streams `.img.xz` directly onto the stick with byte-for-byte read-back verification, and prints **Done!**.
 
-          ## What's Inside
-          - **Debian 13 (`trixie`) + Btrfs (`compress=zstd:3,noatime`)** with instant GRUB rollback snapshots
-          - **XFCE 4.20 + Picom** dark cyber-glass visual identity (`#0B192C` / `#00B4D8` / `#F15A24`)
-          - **Vixen AI (`Super + Space`)** powered by Gemini (`Full-Auto` / `Guarded` / `Read-Only`) + 4 silent guardrails
-          - **Direct GitHub updates** (`vixen-update` via GitHub Pages)
-          - **Verified in QEMU** under both **BIOS** and **UEFI** (`cache=none`)
+          ## What's Inside Vixen OS v2.0.0
+          - **Debian 13 (`trixie`) + Btrfs (`compress=zstd:3,noatime`)** with automatic checkpoints & instant **GRUB rollback snapshots**
+          - **Interactive Fox #4 Desktop Companion (`Super + Space`)** — native XFWM4 RGBA transparency, PangoCairo Arabic RTL rendering, inline Cyber-Glass popup, **Voice Commands (🎤)** via Google Gemini audio, **Region Screenshot Crop (✂️)**, **conversation memory & multi-step agentic loop**, and automatic update alerts
+          - **Full System & Desktop Control (`vixen-ai`)** — `Full-Auto` (default) / `Guarded` / `Read-Only` modes, 4 silent safety guardrails, inline **Gemini API Key (`AIza...`)** box in Control Center & Fox #4, plus Google Account (`gemini-cli` OAuth) onboarding
+          - **Cyber-Glass Desktop (`Vixen-CyberGlass`)** — GTK3 + transparent `20x20` XFWM4 window buttons, sleek **App Drawer (`Super + D`)**, 7-pose **Fox Avatar Studio**, **`AR/EN` (`Alt + Shift`)** top-bar keyboard indicator, and unified rounded login/lock screen
+          - **Pre-installed Daily Apps** — **Google Chrome** (default browser) and **Proton VPN**
+          - **Direct GitHub Updates (`vixen-update`)** via GitHub Pages (`stable` & `v2` channels)
+          - **Cold-boot verified in QEMU** under both **BIOS** and **UEFI** (`cache=none`)
           NOTES
+
+          if [ "$IS_PRE" -eq 1 ]; then
+            TITLE="Vixen OS ${TAG} (Preview)"
+            TARGET="v2"
+            FLAGS=(--prerelease)
+          else
+            TITLE="Vixen OS ${TAG}"
+            TARGET="main"
+            FLAGS=(--latest)
+          fi
 
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.img.xz dist/Vixen-Installer.exe dist/SHA256SUMS --clobber -R "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --notes-file /tmp/release-notes.md --prerelease -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "$TITLE" --notes-file /tmp/release-notes.md "${FLAGS[@]}" -R "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" dist/*.img.xz dist/Vixen-Installer.exe dist/SHA256SUMS \
-              --target v2 \
-              --title "Vixen OS ${TAG} (Preview)" \
+              --target "$TARGET" \
+              --title "$TITLE" \
               --notes-file /tmp/release-notes.md \
-              --prerelease \
+              "${FLAGS[@]}" \
               -R "$GITHUB_REPOSITORY"
           fi
 
