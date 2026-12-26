@@ -1,0 +1,268 @@
+name: Capture Real Screenshots (QEMU)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to download vixen-os-*.img.xz from"
+        required: false
+        default: "v2.0.0"
+        type: string
+      lang:
+        description: "Desktop language for screenshots (ar or en)"
+        required: false
+        default: "ar"
+        type: choice
+        options:
+          - ar
+          - en
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Boot v2.0.0 in QEMU & Capture 5 Real Screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Install QEMU and Btrfs tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 ovmf btrfs-progs xz-utils
+
+      - name: Download & decompress published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'v2.0.0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dl
+          gh release download "$TAG" -p "*.img.xz" -D /tmp/dl -R "$GITHUB_REPOSITORY"
+          IMG_XZ="$(ls /tmp/dl/*.img.xz | head -n 1)"
+          ls -lh "$IMG_XZ"
+          xz -d -c "$IMG_XZ" > /tmp/vixen-shot.img
+          rm -rf /tmp/dl
+          ls -lh /tmp/vixen-shot.img
+
+      - name: Pass 1 — Capture First-Boot Setup Wizard (05-setup-wizard.png)
+        run: |
+          set -euo pipefail
+          MNT=/tmp/mnt
+          sudo mkdir -p "$MNT"
+          LOOP="$(sudo losetup --find --show --partscan /tmp/vixen-shot.img)"
+          cleanup1() {
+            set +e
+            sudo umount -R "$MNT" 2>/dev/null
+            sudo losetup -d "$LOOP" 2>/dev/null
+          }
+          trap cleanup1 EXIT
+
+          sudo mount -o subvol=@,compress=zstd:3,noatime "${LOOP}p3" "$MNT"
+          sudo mkdir -p "$MNT/var/tmp/vixen-shots"
+          sudo chmod 0777 "$MNT/var/tmp/vixen-shots"
+
+          sudo tee "$MNT/usr/local/bin/vixen-shot-wizard.sh" >/dev/null <<'SH'
+          #!/usr/bin/env bash
+          set +e
+          exec > /var/tmp/vixen-shots/wizard-capture.log 2>&1
+          for _i in $(seq 1 45); do
+            if pgrep -u vixen-setup -f '/usr/local/bin/vixen-setup' >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          sleep 4
+          su - vixen-setup -c 'DISPLAY=:0 XAUTHORITY=/home/vixen-setup/.Xauthority bash -c "xrandr -s 1280x800 2>/dev/null || true; sleep 2; scrot -o /var/tmp/vixen-shots/05-setup-wizard.png"'
+          ls -lh /var/tmp/vixen-shots/
+          sync
+          /usr/bin/systemctl poweroff
+          SH
+          sudo chmod 0755 "$MNT/usr/local/bin/vixen-shot-wizard.sh"
+
+          sudo tee "$MNT/etc/systemd/system/vixen-shot-wizard.service" >/dev/null <<'UNIT'
+          [Unit]
+          Description=Vixen Screenshot Pass 1 (Setup Wizard)
+          After=lightdm.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/vixen-shot-wizard.sh
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          sudo mkdir -p "$MNT/etc/systemd/system/multi-user.target.wants"
+          sudo ln -sf /etc/systemd/system/vixen-shot-wizard.service "$MNT/etc/systemd/system/multi-user.target.wants/vixen-shot-wizard.service"
+
+          cleanup1
+          trap - EXIT
+
+          ACCEL=(-accel tcg)
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            ACCEL=(-accel kvm -cpu host)
+          fi
+          echo "Booting QEMU Pass 1 (Setup Wizard)..."
+          timeout 210 sudo qemu-system-x86_64 \
+            "${ACCEL[@]}" \
+            -m 2048 -smp 2 -display none \
+            -device VGA,edid=on,xres=1280,yres=800 \
+            -serial file:/tmp/pass1-serial.log \
+            -drive file=/tmp/vixen-shot.img,format=raw,if=virtio \
+            -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+            || true
+
+      - name: Pass 2 — Capture Live Desktop, Fox #4, App Drawer, Control Center & Avatar Studio
+        env:
+          SHOT_LANG: ${{ inputs.lang || 'ar' }}
+        run: |
+          set -euo pipefail
+          MNT=/tmp/mnt
+          sudo mkdir -p "$MNT"
+          LOOP="$(sudo losetup --find --show --partscan /tmp/vixen-shot.img)"
+          cleanup2() {
+            set +e
+            sudo umount -R "$MNT" 2>/dev/null
+            sudo losetup -d "$LOOP" 2>/dev/null
+          }
+          trap cleanup2 EXIT
+
+          sudo mount -o subvol=@,compress=zstd:3,noatime "${LOOP}p3" "$MNT"
+          sudo mount -o subvol=@home,compress=zstd:3,noatime "${LOOP}p3" "$MNT/home"
+          for d in dev dev/pts proc sys run; do
+            sudo mount --bind "/$d" "$MNT/$d"
+          done
+
+          # Remove Pass 1 helper
+          sudo rm -f "$MNT/etc/systemd/system/multi-user.target.wants/vixen-shot-wizard.service" \
+                     "$MNT/etc/systemd/system/vixen-shot-wizard.service" \
+                     "$MNT/usr/local/bin/vixen-shot-wizard.sh"
+
+          # Run first-boot setup non-interactively
+          TZ_VAL="Asia/Damascus"
+          [ "$SHOT_LANG" = "en" ] && TZ_VAL="UTC"
+          printf 'USERNAME=vixen\nPASSWORD=vixendemo\nTZ=%s\nLANGSEL=%s\nENCRYPT=no\nLUKSPASS=\nAI_PROVIDER=gemini_api\nAI_KEY=\n' \
+            "$TZ_VAL" "$SHOT_LANG" \
+            | sudo chroot "$MNT" /usr/bin/env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/sbin/vixen-setup-apply
+
+          sudo rm -f "$MNT/etc/vixen-first-boot" \
+                     "$MNT/etc/sudoers.d/vixen-setup" \
+                     "$MNT/usr/share/xsessions/vixen-setup.desktop"
+
+          # Autologin demo user 'vixen' into XFCE and allow clean poweroff
+          sudo usermod --root "$MNT" -aG autologin vixen 2>/dev/null || sudo chroot "$MNT" usermod -aG autologin vixen
+          sudo tee "$MNT/etc/lightdm/lightdm.conf.d/50-vixen-firstboot.conf" >/dev/null <<'CONF'
+          [Seat:*]
+          autologin-user=vixen
+          autologin-user-timeout=0
+          autologin-session=xfce
+          CONF
+          echo 'vixen ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff' | sudo tee "$MNT/etc/sudoers.d/vixen-shot" >/dev/null
+          sudo chmod 0440 "$MNT/etc/sudoers.d/vixen-shot"
+
+          # Suppress first-login Google Auth modal during screenshot capture
+          sudo mkdir -p "$MNT/home/vixen/.config/autostart"
+          sudo touch "$MNT/home/vixen/.config/vixen-google-auth-done"
+
+          sudo tee "$MNT/usr/local/bin/vixen-shot-desktop.sh" >/dev/null <<'SH'
+          #!/usr/bin/env bash
+          set +e
+          exec > /var/tmp/vixen-shots/desktop-capture.log 2>&1
+          for _i in $(seq 1 40); do
+            if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -f '/usr/local/bin/vixen-companion' >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          sleep 6
+          xrandr -s 1280x800 2>/dev/null || true
+          sleep 2
+
+          # 1. Live Desktop + Fox #4 + Inline AI Popup
+          /usr/local/bin/vixen-companion --toggle
+          sleep 3
+          scrot -o /var/tmp/vixen-shots/01-desktop-fox-ai.png
+          /usr/local/bin/vixen-companion --toggle
+          sleep 1
+
+          # 2. Modern App Drawer
+          /usr/local/bin/vixen-app-drawer &
+          DRAW_PID=$!
+          sleep 3
+          scrot -o /var/tmp/vixen-shots/02-app-drawer.png
+          kill "$DRAW_PID" 2>/dev/null || pkill -f vixen-app-drawer || true
+          sleep 1
+
+          # 3. Control Center (AI page with prominent Gemini API Key box!)
+          /usr/local/bin/vixen-control &
+          CTRL_PID=$!
+          sleep 3
+          scrot -o /var/tmp/vixen-shots/03-control-center.png
+          kill "$CTRL_PID" 2>/dev/null || pkill -f vixen-control || true
+          sleep 1
+
+          # 4. Fox #4 Avatar Studio (7 poses)
+          /usr/local/bin/vixen-avatar-picker &
+          AV_PID=$!
+          sleep 3
+          scrot -o /var/tmp/vixen-shots/04-avatar-studio.png
+          kill "$AV_PID" 2>/dev/null || pkill -f vixen-avatar-picker || true
+          sleep 1
+
+          ls -lh /var/tmp/vixen-shots/
+          sync
+          sudo /usr/bin/systemctl poweroff
+          SH
+          sudo chmod 0755 "$MNT/usr/local/bin/vixen-shot-desktop.sh"
+
+          sudo tee "$MNT/home/vixen/.config/autostart/vixen-shot-desktop.desktop" >/dev/null <<'DESK'
+          [Desktop Entry]
+          Type=Application
+          Name=Vixen Shot Desktop
+          Exec=/usr/local/bin/vixen-shot-desktop.sh
+          OnlyShowIn=XFCE;
+          X-GNOME-Autostart-enabled=true
+          DESK
+          sudo chroot "$MNT" chown -R vixen:vixen /home/vixen/.config
+
+          cleanup2
+          trap - EXIT
+
+          ACCEL=(-accel tcg)
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            ACCEL=(-accel kvm -cpu host)
+          fi
+          echo "Booting QEMU Pass 2 (XFCE Desktop + Apps)..."
+          timeout 270 sudo qemu-system-x86_64 \
+            "${ACCEL[@]}" \
+            -m 2048 -smp 2 -display none \
+            -device VGA,edid=on,xres=1280,yres=800 \
+            -serial file:/tmp/pass2-serial.log \
+            -drive file=/tmp/vixen-shot.img,format=raw,if=virtio \
+            -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+            || true
+
+      - name: Extract screenshots & show logs
+        run: |
+          set -euo pipefail
+          MNT=/tmp/mnt
+          mkdir -p shots
+          LOOP="$(sudo losetup --find --show --partscan /tmp/vixen-shot.img)"
+          trap 'sudo umount -R "$MNT" 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true' EXIT
+          sudo mount -o subvol=@,ro "${LOOP}p3" "$MNT"
+          sudo cp -v "$MNT/var/tmp/vixen-shots/"*.png shots/ || true
+          echo "=== wizard-capture.log ==="
+          sudo cat "$MNT/var/tmp/vixen-shots/wizard-capture.log" 2>/dev/null || true
+          echo "=== desktop-capture.log ==="
+          sudo cat "$MNT/var/tmp/vixen-shots/desktop-capture.log" 2>/dev/null || true
+          ls -lh shots/
+          for f in 01-desktop-fox-ai.png 02-app-drawer.png 03-control-center.png 04-avatar-studio.png 05-setup-wizard.png; do
+            test -s "shots/$f"
+          done
+
+      - name: Upload screenshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vixen-v2-screenshots
+          path: shots/*.png
+          retention-days: 14
