@@ -25,7 +25,21 @@
 </p>
 
 <p align="center">
-  <img src="packages/vixen-theme/usr/share/vixen/wallpaper-v2.jpg" alt="Vixen OS v2 cyber-glass visual identity" width="75%">
+  <img src="docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS v2.0.0 — Live Desktop with Fox #4 AI Popup, Voice Mic, Region Crop & Floating Dock" width="90%">
+</p>
+
+## Screenshots / لقطات شاشة حقيقية
+
+> All screenshots below were captured directly from the live **`vixen-os-2.0.0-full.img.xz`** release running in QEMU — zero mockups.
+
+| Live Desktop & Fox #4 Companion | Modern App Drawer (`Super + D`) |
+| :---: | :---: |
+| ![Vixen OS Live Desktop & Fox #4](docs/screenshots/01-desktop-fox-ai.png) | ![Vixen OS App Drawer](docs/screenshots/02-app-drawer.png) |
+| **Control Center (`Super + S`)** | **Fox #4 Avatar Studio (7 Poses)** |
+| ![Vixen OS Control Center](docs/screenshots/03-control-center.png) | ![Vixen OS Fox Avatar Studio](docs/screenshots/04-avatar-studio.png) |
+
+<p align="center">
+  <img src="docs/screenshots/05-setup-wizard.png" alt="Vixen OS v2.0.0 — First-Boot Bilingual Setup Wizard" width="70%">
 </p>
 
 ---
