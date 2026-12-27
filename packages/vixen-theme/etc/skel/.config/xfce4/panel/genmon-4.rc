@@ -1,0 +1,5 @@
+Command=/usr/local/bin/vixen-topbar-island
+UseLabel=0
+Text=
+UpdatePeriod=15000
+Font=IBM Plex Sans Arabic Bold 10

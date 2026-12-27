@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-THEME_VERSION = "v2.1.3"
+THEME_VERSION = "v2.1.4"
 MARKER = Path.home() / ".config" / "vixen-theme-applied"
 WALLPAPER = "/usr/share/vixen/wallpaper-v2.jpg"
 DPI_FILE = Path("/run/vixen-dpi")
@@ -47,7 +47,11 @@ def sync_skel_configs(force: bool = False) -> bool:
         "autostart/vixen-companion.desktop",
         "autostart/vixen-google-auth.desktop",
         "autostart/vixen-picom.desktop",
+        "autostart/vixen-clipman.desktop",
         "xfce4/panel/whiskermenu-1.rc",
+        "xfce4/panel/genmon-4.rc",
+        "xfce4/panel/genmon-20.rc",
+        "xfce4/panel/launcher-9/vixen-power-menu.desktop",
         "xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
         "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
         "xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml",
@@ -210,12 +214,13 @@ def apply_all(force: bool = False) -> None:
             stderr=subprocess.DEVNULL,
         )
 
-    # Global Vixen OS v2.1.3 shortcuts (Super+Space/Super+A toggle inline Fox #4 popup)
+    # Global Vixen OS v2.1.4 shortcuts (Super+Space/Super+A toggle Style 1 Spotlight pill)
     shortcuts = {
         "<Super>space": "/usr/local/bin/vixen-companion --toggle",
         "<Super>Escape": "/usr/local/bin/vixen-ai-ctl kill",
         "<Super>a": "/usr/local/bin/vixen-companion --toggle --with-screen",
         "<Super>d": "/usr/local/bin/vixen-app-drawer",
+        "<Super>v": "xfce4-popup-clipman",
         "<Super>s": "/usr/local/bin/vixen-control",
         "<Super>e": "thunar",
         "<Super>Return": "xfce4-terminal",

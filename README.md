@@ -10,7 +10,7 @@
 </p>
 <!-- TANA-LAB-BRAND-V2-END -->
 
-<h1 align="center">Vixen OS v2.0.0</h1>
+<h1 align="center">Vixen OS v2.1.0</h1>
 
 <p align="center">
   <b>AI-Native Portable Debian 13 on a USB Stick — Interactive Fox #4 Companion, Full Gemini Control & Instant Btrfs Rollback</b><br>
@@ -114,6 +114,7 @@ sudo vixen-update apply
 | `Super + Space` | Toggle Fox #4 AI Popup |
 | `Super + A` | Fox #4 AI Popup with screenshot vision |
 | `Super + D` | Modern App Drawer |
+| `Super + V` | Clipboard History (`xfce4-clipman`) |
 | `Super + Esc` | Instant AI Kill Switch |
 | `Super + S` | Vixen Control Center |
 | `Super + E` | File Manager (Thunar) |

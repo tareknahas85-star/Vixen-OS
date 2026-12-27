@@ -1,13 +1,27 @@
-// Allow sudo group members to invoke Vixen OS administrative helpers cleanly via pkexec.
+// Allow sudo group members to invoke Vixen OS administrative helpers cleanly via pkexec,
+// and allow direct desktop power actions (Restart / Shutdown / Suspend) without blocking.
 polkit.addRule(function(action, subject) {
-    if (action.id === "org.freedesktop.policykit.exec" && subject.isInGroup("sudo")) {
-        var cmd = action.lookup("program");
-        if (cmd === "/usr/local/sbin/vixen-vault" ||
-            cmd === "/usr/local/sbin/vixen-snapshot" ||
-            cmd === "/usr/local/sbin/vixen-privacy" ||
-            cmd === "/usr/local/sbin/vixen-update" ||
-            cmd === "/usr/local/sbin/vixen-setup-apply") {
-            return polkit.Result.AUTH_ADMIN_KEEP;
+    if (subject.isInGroup("sudo")) {
+        if (action.id === "org.freedesktop.policykit.exec") {
+            var cmd = action.lookup("program");
+            if (cmd === "/usr/local/sbin/vixen-vault" ||
+                cmd === "/usr/local/sbin/vixen-snapshot" ||
+                cmd === "/usr/local/sbin/vixen-privacy" ||
+                cmd === "/usr/local/sbin/vixen-update" ||
+                cmd === "/usr/local/sbin/vixen-setup-apply") {
+                return polkit.Result.AUTH_ADMIN_KEEP;
+            }
+        }
+        if (action.id === "org.freedesktop.login1.reboot" ||
+            action.id === "org.freedesktop.login1.reboot-multiple-sessions" ||
+            action.id === "org.freedesktop.login1.reboot-ignore-inhibit" ||
+            action.id === "org.freedesktop.login1.power-off" ||
+            action.id === "org.freedesktop.login1.power-off-multiple-sessions" ||
+            action.id === "org.freedesktop.login1.power-off-ignore-inhibit" ||
+            action.id === "org.freedesktop.login1.suspend" ||
+            action.id === "org.freedesktop.login1.suspend-multiple-sessions" ||
+            action.id === "org.xfce.session.xfsm-shutdown-helper") {
+            return polkit.Result.YES;
         }
     }
 });

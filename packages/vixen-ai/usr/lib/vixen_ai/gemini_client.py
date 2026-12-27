@@ -170,8 +170,10 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
         return {"intent": "app_drawer", "command": "/usr/local/bin/vixen-app-drawer >/dev/null 2>&1 &", "summary": "Open App Drawer", "as_user": "1"}
     if any(k in low for k in ("اعدادات النظام", "إعدادات النظام", "system settings")):
         return {"intent": "system_settings", "command": "xfce4-settings-manager >/dev/null 2>&1 &", "summary": "Open System Settings", "as_user": "1"}
+    if any(k in low for k in ("متجر سناب", "سناب", "snap store", "open snap")):
+        return {"intent": "open_snap_store", "command": "/usr/local/bin/vixen-control >/dev/null 2>&1 &", "summary": "Open Vixen Store (Snap Store)", "as_user": "1"}
     if any(k in low for k in ("افتح المتصفح", "فايرفوكس", "open browser", "open firefox")):
-        return {"intent": "open_browser", "command": "firefox-esr >/dev/null 2>&1 &", "summary": "Open Firefox", "as_user": "1"}
+        return {"intent": "open_browser", "command": "google-chrome-stable >/dev/null 2>&1 || firefox-esr >/dev/null 2>&1 &", "summary": "Open Browser", "as_user": "1"}
 
     # Keyboard layout AR <-> EN toggle
     if any(k in low for k in ("تبديل اللغة", "كيبورد عربي", "كيبورد انكليزي", "لغة الكيبورد", "switch keyboard")):
@@ -370,7 +372,7 @@ class GeminiClient:
             "You can change ANY system or desktop setting using run_shell: "
             "XFCE settings/theme/panels/fonts/DPI via xfconf-query (set as_user=true), "
             "keyboard AR/EN via setxkbmap (as_user=true), display via xrandr (as_user=true), audio via pactl (as_user=true), "
-            "brightness via brightnessctl, Wi-Fi/network via nmcli, packages via apt-get install -y, "
+            "brightness via brightnessctl, Wi-Fi/network via nmcli, packages via apt-get install -y or snap install <app> (search via snap find <q>), "
             "snapshots via /usr/local/sbin/vixen-snapshot, updates via /usr/local/sbin/vixen-update, "
             "privacy via /usr/local/sbin/vixen-privacy, and apps like google-chrome-stable, protonvpn-app, thunar, "
             "vixen-control, vixen-avatar-picker, vixen-app-drawer (as_user=true). "

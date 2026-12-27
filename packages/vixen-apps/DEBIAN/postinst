@@ -8,6 +8,7 @@ case "$1" in
              /usr/local/bin/vixen-control \
              /usr/local/bin/vixen-app-drawer \
              /usr/local/bin/vixen-avatar-picker \
+             /usr/local/bin/vixen-power-menu \
              /usr/local/sbin/vixen-setup-apply \
              /usr/local/sbin/vixen-privacy; do
       [ -f "$f" ] && chmod 0755 "$f"

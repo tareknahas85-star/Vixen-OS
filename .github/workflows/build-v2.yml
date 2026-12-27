@@ -103,11 +103,14 @@ jobs:
             packages/vixen-core/usr/local/sbin/vixen-drive-guard \
             packages/vixen-core/usr/local/sbin/vixen-update \
             packages/vixen-theme/usr/local/bin/vixen-theme-apply \
+            packages/vixen-theme/usr/local/bin/vixen-topbar-island \
+            packages/vixen-theme/usr/local/bin/vixen-topbar-stats \
             packages/vixen-apps/usr/lib/vixen_apps/*.py \
             packages/vixen-apps/usr/local/bin/vixen-setup \
             packages/vixen-apps/usr/local/bin/vixen-control \
             packages/vixen-apps/usr/local/bin/vixen-app-drawer \
             packages/vixen-apps/usr/local/bin/vixen-avatar-picker \
+            packages/vixen-apps/usr/local/bin/vixen-power-menu \
             packages/vixen-ai/usr/lib/vixen_ai/*.py \
             packages/vixen-ai/usr/local/sbin/vixen-execd \
             packages/vixen-ai/usr/local/bin/vixen-ai-ctl \

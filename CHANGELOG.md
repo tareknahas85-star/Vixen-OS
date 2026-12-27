@@ -4,6 +4,27 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.1.0] — 2026-12-27
+
+Major UX polish release featuring the **Option B Ultra-Slim Dynamic Island Top Bar**, **Style 1 Minimal Spotlight Fox Popup**, fixed **Restart/Shutdown** with a native Cyber-Glass **Power Menu**, **Clipboard History (`Super + V`)**, and pre-configured **Snap Store** support.
+
+### شو الجديد بالنسخة v2.1.0 (بالشامي)
+- **إصلاح زر إعادة التشغيل والإطفاء 100%:** أضفنا `libpam-systemd` وقواعد Polkit الصريحة مع **قائمة طاقة زجاجية (`vixen-power-menu`)** في البار العلوي (قفل / تعليق / إعادة تشغيل / إطفاء / تسجيل خروج).
+- **بار علوي جديد (`Option B — Ultra-Slim Dynamic Island`):**
+  - جزيرة ديناميكية بالنص فيها: **نقطة حالة الفلاشة + الوقت + اليوم + التاريخ + الطقس** (كاش ذكي بدون ما يعلّق بدون نت).
+  - مؤشرات حية بالـ RAM فقط (بدون كتابة عالفلاشة!): **CPU% + RAM + سرعة القراءة والكتابة على SD/USB (`R/W`) + سرعة النت (`↓/↑`)**.
+  - مؤشر لغة الكيبورد **`AR/EN` (`Alt + Shift`)** + **سجل الحافظة (`Super + V`)** + زر طاقة برتقالي دائري نظيف.
+- **نافذة الثعلب الجديدة (`Style 1 — Minimal Spotlight Pill`):** كبسولة إدخال زجاجية وحدة فخمة فوق الثعلب (فيها المايك 🎤 والقص ✂️ والإرسال) + 4 أيقونات دائرية صغيرة تحتها (الوضع / لقطة / تحديث / إعدادات) وفقاعة رد بتطلع بس عند الحاجة — صفر زحمة!
+- **متجر Snap جاهز (`snapd` + `apparmor`):** مفعّل من أول إقلاع مع `/snap/bin` في `PATH`، ظهور برامج Snap تلقائياً في **درج البرامج**، قسم بحث وتثبيت **Snap Store** في **مركز التحكم**، وتنزيل مباشر عن طريق الثعلب.
+
+### Added & Changed (English)
+- **Power & Restart Fix**: Added `libpam-systemd` to `vixen-core`, Polkit rules for `org.freedesktop.login1.{reboot,power-off,suspend}*` and `xfsm-shutdown-helper`, and native Cyber-Glass `vixen-power-menu`.
+- **Option B Top Bar (`vixen-topbar-island` & `vixen-topbar-stats`)**: Ultra-slim 30px bar with centered Dynamic Island (Drive Guard status dot, Time, Day, Date, cached `wttr.in` weather) and RAM-only `/proc` live telemetry (`CPU%`, `RAM`, `SD/USB R/W`, `NET ↓/↑`), plus `xfce4-clipman` clipboard history (`Super + V`).
+- **Style 1 Spotlight Fox Popup (`vixen-companion`)**: Floating glowing Spotlight pill bar + 4 minimal icon orbs + on-demand reply bubble while retaining voice commands, region crop, chat memory, 4-step agentic loop, inline API key auto-save, and auto-update alerts.
+- **Snap Store Integration**: Pre-installed & enabled `snapd` + `apparmor` + `/etc/profile.d/vixen-snap.sh`, Snap desktop entry discovery in `vixen-app-drawer`, Snap search/install card in `vixen-control`, and Snap instructions in `gemini_client.py`. Removed duplicate `firefox-esr` (Google Chrome is default) to keep `.img.xz` comfortably under GitHub's 2 GiB release limit.
+
+---
+
 ## [2.0.0] — 2026-12-26
 
 First stable release of **Vixen OS v2** — AI-Native Portable Debian 13 (`trixie`) with interactive Fox #4 desktop companion, full Gemini system control, pre-installed Google Chrome & Proton VPN, and instant Btrfs rollback.

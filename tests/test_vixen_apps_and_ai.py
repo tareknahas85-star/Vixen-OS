@@ -42,6 +42,9 @@ companion = load_script("vixen_companion", "packages/vixen-ai/usr/local/bin/vixe
 google_auth = load_script("vixen_google_auth", "packages/vixen-ai/usr/local/bin/vixen-google-auth")
 app_drawer = load_script("vixen_app_drawer", "packages/vixen-apps/usr/local/bin/vixen-app-drawer")
 avatar_picker = load_script("vixen_avatar_picker", "packages/vixen-apps/usr/local/bin/vixen-avatar-picker")
+power_menu = load_script("vixen_power_menu", "packages/vixen-apps/usr/local/bin/vixen-power-menu")
+topbar_island = load_script("vixen_topbar_island", "packages/vixen-theme/usr/local/bin/vixen-topbar-island")
+topbar_stats = load_script("vixen_topbar_stats", "packages/vixen-theme/usr/local/bin/vixen-topbar-stats")
 
 
 class TestI18nAndKits(unittest.TestCase):
@@ -212,10 +215,13 @@ class TestAllPythonCompileAndLF(unittest.TestCase):
             REPO_ROOT / "packages/vixen-core/usr/local/sbin/vixen-host-guard",
             REPO_ROOT / "packages/vixen-core/usr/local/sbin/vixen-drive-guard",
             REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-theme-apply",
+            REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-topbar-island",
+            REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-topbar-stats",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-setup",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-app-drawer",
             REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-avatar-picker",
+            REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-power-menu",
             REPO_ROOT / "packages/vixen-ai/usr/local/sbin/vixen-execd",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-ai-ctl",
             REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion",
@@ -376,6 +382,7 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
             "packages/vixen-apps/usr/local/bin/vixen-control",
             "packages/vixen-apps/usr/local/bin/vixen-app-drawer",
             "packages/vixen-apps/usr/local/bin/vixen-avatar-picker",
+            "packages/vixen-apps/usr/local/bin/vixen-power-menu",
             "packages/vixen-ai/usr/local/bin/vixen-companion",
             "packages/vixen-ai/usr/local/bin/vixen-hud",
             "packages/vixen-ai/usr/local/bin/vixen-google-auth",
@@ -429,6 +436,46 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
         self.assertIn("save_api_key", ctrl_src)
         self.assertIn("Alt+Shift", ctrl_src)
         self.assertIn("125% (120 DPI)", ctrl_src)
+
+    def test_v214_dynamic_island_spotlight_power_and_snap(self):
+        # 1. Dynamic Island markup
+        isl = topbar_island.format_island_markup(weather="18°C ☀", dot_color="#2EC4B6", drive_status="HEALTHY", ar=True)
+        self.assertIn("<txt>", isl)
+        self.assertIn("<click>/usr/local/bin/vixen-control</click>", isl)
+        self.assertIn("18°C", isl)
+
+        # 2. RAM-only telemetry formatting
+        self.assertEqual(topbar_stats.format_rate(512), "512B")
+        self.assertEqual(topbar_stats.format_rate(2048), "2K")
+        self.assertEqual(topbar_stats.format_rate(2.5 * 1024 * 1024), "2.5M")
+        st = topbar_stats.format_stats_markup(14.2, 2.1, 8.0, 200_000, 50_000, 120_000, 14_000)
+        for token in ("CPU 14%", "RAM 2.1G", "SD ↓", "NET ↓"):
+            self.assertIn(token, st)
+
+        # 3. Polkit power rules + Power Menu actions
+        polkit_src = (REPO_ROOT / "packages/vixen-apps/etc/polkit-1/rules.d/50-vixen-apps.rules").read_text(encoding="utf-8")
+        self.assertIn("org.freedesktop.login1.reboot", polkit_src)
+        self.assertIn("org.freedesktop.login1.power-off", polkit_src)
+        self.assertEqual({a["id"] for a in power_menu.POWER_ACTIONS}, {"lock", "suspend", "reboot", "poweroff"})
+
+        # 4. Snap Store discovery in App Drawer & Control Center
+        self.assertIn(Path("/var/lib/snapd/desktop/applications"), app_drawer.DEFAULT_DESKTOP_DIRS)
+        ctrl_src = (REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control").read_text(encoding="utf-8")
+        self.assertIn('"snap", "find"', ctrl_src)
+        self.assertIn("snap-store", ctrl_src)
+
+        # 5. Style 1 Spotlight Pill Fox Popup
+        comp_src = (REPO_ROOT / "packages/vixen-ai/usr/local/bin/vixen-companion").read_text(encoding="utf-8")
+        self.assertIn("vixen-spotlight-pill", comp_src)
+        self.assertIn("vixen-reply-bubble", comp_src)
+        self.assertIn("vixen-orb-btn", comp_src)
+
+        # 6. Panel XML has Option B genmon plugins, clipman, and vixen-power-menu
+        panel_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertIn('name="plugin-4" type="string" value="genmon"', panel_xml)
+        self.assertIn('name="plugin-20" type="string" value="genmon"', panel_xml)
+        self.assertIn("xfce4-clipman-plugin", panel_xml)
+        self.assertIn("vixen-power-menu.desktop", panel_xml)
 
 
 if __name__ == "__main__":

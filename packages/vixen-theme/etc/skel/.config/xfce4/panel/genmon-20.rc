@@ -1,0 +1,5 @@
+Command=/usr/local/bin/vixen-topbar-stats
+UseLabel=0
+Text=
+UpdatePeriod=2000
+Font=JetBrains Mono 9

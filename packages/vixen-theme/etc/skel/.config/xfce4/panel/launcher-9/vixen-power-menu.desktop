@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Power
+Name[ar]=الطاقة
+Icon=system-shutdown-symbolic
+Exec=/usr/local/bin/vixen-power-menu
+Categories=System;

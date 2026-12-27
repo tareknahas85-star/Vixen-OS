@@ -233,6 +233,8 @@ if [ "$PROFILE" = "full" ]; then
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
     papirus-icon-theme xfce4-whiskermenu-plugin \
     xfce4-pulseaudio-plugin xfce4-power-manager-plugins xfce4-xkb-plugin \
+    xfce4-genmon-plugin xfce4-clipman xfce4-clipman-plugin \
+    libpam-systemd polkitd snapd apparmor apparmor-utils \
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
@@ -244,7 +246,7 @@ if [ "$PROFILE" = "full" ]; then
     firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
     firmware-misc-nonfree firmware-amd-graphics amd64-microcode \
     pipewire-audio alsa-utils dbus-user-session xdg-user-dirs \
-    ntfs-3g exfatprogs bluez firefox-esr firefox-esr-l10n-ar \
+    ntfs-3g exfatprogs bluez \
     fonts-noto-core fonts-noto-color-emoji fonts-hosny-amiri \
     cups printer-driver-gutenprint
 
@@ -260,6 +262,9 @@ if [ "$PROFILE" = "full" ]; then
       log "note: optional $opt_pkg not available in enabled sections"
     fi
   done
+
+  # Enable AppArmor and Snapd so Snap Store works out of the box
+  in_target systemctl enable apparmor.service snapd.socket snapd.service snapd.apparmor.service >/dev/null 2>&1 || true
 
   # Best-effort pre-install of @google/gemini-cli for out-of-the-box Google OAuth sign-in.
   if in_target sh -c 'command -v npm >/dev/null 2>&1'; then
@@ -413,7 +418,7 @@ if [ "$PROFILE" = "full" ]; then
   for p in vixen-theme vixen-apps vixen-ai; do
     chk "$p installed via dpkg" '[ "$(in_target dpkg-query -W -f="\${Status}" '"$p"' 2>/dev/null)" = "install ok installed" ]'
   done
-  for b in lightdm xfce4-session picom vixen-hud vixen-companion vixen-control vixen-setup vixen-setup-session vixen-execd firefox-esr; do
+  for b in lightdm xfce4-session picom vixen-hud vixen-companion vixen-control vixen-setup vixen-setup-session vixen-execd vixen-power-menu vixen-topbar-island vixen-topbar-stats google-chrome-stable snap; do
     chk "program $b" 'in_target sh -c "command -v '"$b"' >/dev/null || [ -x /usr/sbin/'"$b"' ] || [ -x /usr/local/bin/'"$b"' ] || [ -x /usr/local/sbin/'"$b"' ]"'
   done
   chk "Xorg server installed"                      '[ -x "$MNT/usr/bin/Xorg" ] || [ -x "$MNT/usr/lib/xorg/Xorg" ]'

@@ -177,18 +177,24 @@ if dpkg-query -W -f='${Status}' vixen-ai 2>/dev/null | grep -q "install ok insta
   [ -x /usr/local/bin/vixen-google-auth ]
   [ -x /usr/local/bin/vixen-app-drawer ]
   [ -x /usr/local/bin/vixen-avatar-picker ]
+  [ -x /usr/local/bin/vixen-power-menu ]
+  [ -x /usr/local/bin/vixen-topbar-island ]
+  [ -x /usr/local/bin/vixen-topbar-stats ]
   [ -x /usr/local/bin/mugshot ]
   [ -s /etc/skel/.face ]
   [ -s /usr/share/vixen/assets/vixen-fox-companion.png ]
   [ -s /usr/share/vixen/assets/avatars/fox-classic.png ]
   [ -s /usr/share/themes/Vixen-CyberGlass/gtk-3.0/gtk.css ]
   command -v google-chrome-stable >/dev/null
-  dpkg-query -W proton-vpn-gnome-desktop >/dev/null
+  command -v snap >/dev/null
+  dpkg-query -W proton-vpn-gnome-desktop libpam-systemd xfce4-genmon-plugin xfce4-clipman snapd apparmor >/dev/null
+  /usr/local/bin/vixen-topbar-island | grep -q '<txt>'
+  /usr/local/bin/vixen-topbar-stats | grep -q 'CPU'
   python3 -c "import gi; gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('PangoCairo', '1.0'); from gi.repository import Gdk, Gtk, PangoCairo"
   python3 -c "import xml.etree.ElementTree as ET; ET.parse('/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml')"
   dpkg-query -W xfce4-pulseaudio-plugin xfce4-power-manager-plugins xfce4-xkb-plugin papirus-icon-theme >/dev/null
   command -v arecord >/dev/null
-  echo "  ok    v2.1.2 apps (app-drawer, avatar-picker/mugshot, Chrome, Proton VPN, Fox avatars), PangoCairo, panel plugins verified"
+  echo "  ok    v2.1.0 Dynamic Island, telemetry, Spotlight Fox, Power Menu, Snap, Chrome, Proton VPN verified"
 fi
 
 if dpkg-query -W -f='${Status}' lightdm 2>/dev/null | grep -q "install ok installed"; then

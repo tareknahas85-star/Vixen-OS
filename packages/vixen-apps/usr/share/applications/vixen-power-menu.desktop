@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Power Menu
+Name[ar]=خيارات الطاقة
+Comment=Lock, Suspend, Restart, or Power Off Vixen OS
+Icon=system-shutdown-symbolic
+Exec=/usr/local/bin/vixen-power-menu
+Categories=System;

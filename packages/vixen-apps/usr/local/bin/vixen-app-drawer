@@ -15,6 +15,7 @@ FIELD_CODE_RE = re.compile(r"\s+%[a-zA-Z]")
 DEFAULT_DESKTOP_DIRS = (
     Path("/usr/share/applications"),
     Path("/usr/local/share/applications"),
+    Path("/var/lib/snapd/desktop/applications"),
     Path.home() / ".local" / "share" / "applications",
 )
 

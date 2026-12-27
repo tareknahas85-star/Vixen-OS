@@ -368,28 +368,108 @@ def main(argv: list[str] | None = None) -> int:
             inline_css = Gtk.CssProvider()
             inline_css.load_from_data(
                 b"""
-                window.vixen-transparent-win {
+                window.vixen-transparent-win,
+                window.vixen-spotlight-win {
                     background-color: transparent;
                     background-image: none;
                     border: none;
                     box-shadow: none;
                 }
-                window.vixen-fox-popup {
-                    background-color: rgba(11, 25, 44, 0.96);
-                    border: 1.5px solid rgba(0, 180, 216, 0.72);
+                .vixen-spotlight-pill {
+                    background-color: rgba(16, 35, 62, 0.95);
+                    border: 1.5px solid rgba(0, 180, 216, 0.80);
+                    border-radius: 999px;
+                    padding: 5px 8px 5px 12px;
+                    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+                }
+                .vixen-spotlight-entry {
+                    background-color: transparent;
+                    background-image: none;
+                    border: none;
+                    box-shadow: none;
+                    color: #FFFFFF;
+                    font-size: 13.5px;
+                    padding: 4px 6px;
+                }
+                .vixen-spotlight-entry:focus {
+                    border: none;
+                    box-shadow: none;
+                }
+                .vixen-send-orb {
+                    background-color: #F15A24;
+                    background-image: none;
+                    border: none;
+                    border-radius: 999px;
+                    color: #FFFFFF;
+                    min-width: 34px;
+                    min-height: 34px;
+                    padding: 0;
+                    font-weight: 700;
+                }
+                .vixen-send-orb:hover {
+                    background-color: #FF6F3C;
+                }
+                .vixen-pill-icon {
+                    background-color: transparent;
+                    background-image: none;
+                    border: none;
+                    border-radius: 999px;
+                    color: #D8E6F5;
+                    min-width: 30px;
+                    min-height: 30px;
+                    padding: 0;
+                }
+                .vixen-pill-icon:hover {
+                    background-color: rgba(0, 180, 216, 0.22);
+                    color: #FFFFFF;
+                }
+                .vixen-orb-btn {
+                    background-color: rgba(16, 35, 62, 0.90);
+                    background-image: none;
+                    border: 1px solid rgba(142, 168, 198, 0.35);
+                    border-radius: 999px;
+                    color: #FFFFFF;
+                    min-width: 44px;
+                    min-height: 44px;
+                    padding: 0;
+                    font-size: 17px;
+                }
+                .vixen-orb-btn:hover {
+                    border-color: #00B4D8;
+                    background-color: rgba(0, 180, 216, 0.22);
+                }
+                .vixen-orb-full {
+                    border-color: #F15A24;
+                    background-color: rgba(241, 90, 36, 0.25);
+                }
+                .vixen-orb-guarded {
+                    border-color: #F4A261;
+                    background-color: rgba(244, 162, 97, 0.20);
+                }
+                .vixen-orb-ro {
+                    border-color: #00B4D8;
+                    background-color: rgba(0, 180, 216, 0.22);
+                }
+                .vixen-orb-caption {
+                    color: #D8E6F5;
+                    font-size: 11px;
+                }
+                .vixen-reply-bubble {
+                    background-color: rgba(16, 35, 62, 0.94);
+                    border: 1px solid rgba(0, 180, 216, 0.48);
                     border-radius: 16px;
-                }
-                .vixen-popup-header {
-                    padding-bottom: 4px;
-                }
-                .vixen-mode-active {
-                    border-width: 2px;
-                    box-shadow: 0 0 8px rgba(0, 180, 216, 0.45);
+                    padding: 10px 12px;
+                    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
                 }
                 .vixen-chip-btn {
-                    padding: 4px 8px;
-                    font-size: 11.5px;
+                    padding: 3px 8px;
+                    font-size: 11px;
                     border-radius: 999px;
+                }
+                .vixen-sparkle {
+                    color: #00B4D8;
+                    font-size: 15px;
+                    font-weight: 700;
                 }
                 """
             )
@@ -400,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     class FoxPopup(Gtk.Window):
-        """Sleek inline Cyber-Glass command & status card anchored right beside Fox #4."""
+        """Style 1 — Minimal Spotlight Pill floating cleanly above Fox #4."""
 
         def __init__(self, companion: "FoxCompanion") -> None:
             super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -414,9 +494,9 @@ def main(argv: list[str] | None = None) -> int:
             self.set_skip_taskbar_hint(True)
             self.set_skip_pager_hint(True)
             self.set_resizable(False)
-            self.set_default_size(POPUP_W, POPUP_H)
+            self.set_default_size(436, -1)
             self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
-            self.get_style_context().add_class("vixen-fox-popup")
+            self.get_style_context().add_class("vixen-spotlight-win")
             if self.ar:
                 self.set_default_direction(Gtk.TextDirection.RTL)
 
@@ -436,83 +516,116 @@ def main(argv: list[str] | None = None) -> int:
             self.mic_timeout_id: int | None = None
             self.pending_screenshot: str | None = None
             self.pending_update_ver = ""
+            self.has_reply_visible = False
 
-            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            root.set_border_width(12)
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            root.set_border_width(8)
             self.add(root)
 
-            # 1. Compact Header
-            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            hdr.get_style_context().add_class("vixen-popup-header")
-            if os.path.exists(FOX_ASSET):
-                try:
-                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(FOX_ASSET, 28, 28, True)
-                    hdr.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
-                except Exception:
-                    pass
-            title = Gtk.Label(label="Vixen AI", xalign=0.0)
-            title.get_style_context().add_class("vixen-heading")
-            hdr.pack_start(title, False, False, 2)
+            # 1. Sleek Glowing Spotlight Pill Bar
+            pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            pill.get_style_context().add_class("vixen-spotlight-pill")
+            pill.set_size_request(420, 46)
 
-            self.status_dot = Gtk.Label(label="●")
-            self.status_dot.get_style_context().add_class("vixen-ok-text")
-            hdr.pack_start(self.status_dot, False, False, 2)
+            spark = Gtk.Label(label="✦")
+            spark.get_style_context().add_class("vixen-sparkle")
+            pill.pack_start(spark, False, False, 4)
 
-            btn_close = Gtk.Button(label="✕")
-            btn_close.get_style_context().add_class("vixen-chip-btn")
-            btn_close.connect("clicked", lambda *_: self.hide())
-            hdr.pack_end(btn_close, False, False, 0)
+            self.entry = Gtk.Entry()
+            self.entry.get_style_context().add_class("vixen-spotlight-entry")
+            self.entry.set_has_frame(False)
+            self.entry.set_placeholder_text(
+                "اسأل Vixen أي شي..." if self.ar else "Ask Vixen anything..."
+            )
+            self.entry.connect("activate", lambda *_: self._submit())
+            pill.pack_start(self.entry, True, True, 0)
 
-            btn_clear = Gtk.Button(label="🧹")
-            btn_clear.set_tooltip_text("مسح المحادثة" if self.ar else "Clear chat history")
-            btn_clear.get_style_context().add_class("vixen-chip-btn")
-            btn_clear.connect("clicked", self._on_clear_history)
-            hdr.pack_end(btn_clear, False, False, 0)
+            self.btn_mic = Gtk.ToggleButton(label="🎤")
+            self.btn_mic.set_tooltip_text("أمر صوتي (Google Gemini)" if self.ar else "Voice command (Google Gemini)")
+            self.btn_mic.get_style_context().add_class("vixen-pill-icon")
+            self.btn_mic.connect("toggled", self._on_mic_toggled)
+            pill.pack_start(self.btn_mic, False, False, 0)
 
-            btn_stop = Gtk.Button(label="⏹ إيقاف" if self.ar else "⏹ Stop")
-            btn_stop.get_style_context().add_class("vixen-btn-danger")
-            btn_stop.get_style_context().add_class("vixen-chip-btn")
-            btn_stop.connect("clicked", self._on_stop)
-            hdr.pack_end(btn_stop, False, False, 0)
-            root.pack_start(hdr, False, False, 0)
+            btn_crop = Gtk.Button(label="✂")
+            btn_crop.set_tooltip_text("قص جزء من الشاشة" if self.ar else "Capture region screenshot")
+            btn_crop.get_style_context().add_class("vixen-pill-icon")
+            btn_crop.connect("clicked", self._on_capture_region)
+            pill.pack_start(btn_crop, False, False, 0)
 
-            # 2. Mode Switcher Row
-            mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            mode_defs = [
-                ("full_auto", "⚡ تحكم كامل" if self.ar else "⚡ Full-Auto", "vixen-badge-full-auto"),
-                ("guarded", "🛡️ محمي" if self.ar else "🛡️ Guarded", "vixen-badge-guarded"),
-                ("read_only", "🔒 قراءة فقط" if self.ar else "🔒 Read-Only", "vixen-badge-read-only"),
-            ]
-            for mid, mlbl, mcls in mode_defs:
-                mb = Gtk.Button(label=mlbl)
-                mb.get_style_context().add_class("vixen-badge")
-                mb.get_style_context().add_class("vixen-chip-btn")
-                mb.get_style_context().add_class(mcls)
-                mb.connect("clicked", lambda _b, m=mid: self._set_mode(m))
-                mode_row.pack_start(mb, True, True, 0)
-                self.mode_buttons[mid] = mb
+            self.btn_screen = Gtk.ToggleButton(label="📷")
+            self.btn_screen.set_tooltip_text("افحص الشاشة" if self.ar else "Analyze full screen")
+            self.btn_screen.get_style_context().add_class("vixen-pill-icon")
+            pill.pack_start(self.btn_screen, False, False, 0)
+
+            btn_go = Gtk.Button(label="←" if self.ar else "→")
+            btn_go.get_style_context().add_class("vixen-send-orb")
+            btn_go.connect("clicked", lambda *_: self._submit())
+            pill.pack_start(btn_go, False, False, 0)
+            root.pack_start(pill, False, False, 0)
+
+            # 2. Four Minimal Circular Icon Orbs (Mode / Snapshot / Update / Settings)
+            orbs_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+            orbs_row.set_halign(Gtk.Align.CENTER)
+
+            def make_orb(icon: str, caption: str, cb, tooltip: str = "") -> tuple[Gtk.Button, Gtk.Label]:
+                col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                col.set_halign(Gtk.Align.CENTER)
+                b = Gtk.Button(label=icon)
+                b.get_style_context().add_class("vixen-orb-btn")
+                if tooltip:
+                    b.set_tooltip_text(tooltip)
+                b.connect("clicked", cb)
+                lbl = Gtk.Label(label=caption)
+                lbl.get_style_context().add_class("vixen-orb-caption")
+                col.pack_start(b, False, False, 0)
+                col.pack_start(lbl, False, False, 0)
+                orbs_row.pack_start(col, False, False, 0)
+                return (b, lbl)
+
+            self.orb_mode, self.orb_mode_lbl = make_orb(
+                "⚡",
+                "تحكم كامل" if self.ar else "Full-Auto",
+                lambda *_: self._cycle_mode(),
+                "اضغط لتبديل الوضع" if self.ar else "Click to cycle AI mode",
+            )
+            make_orb(
+                "📸",
+                "لقطة" if self.ar else "Snapshot",
+                lambda *_: self._quick_cmd("خذ لقطة"),
+            )
+            self.orb_update, self.orb_update_lbl = make_orb(
+                "↻",
+                "تحديث" if self.ar else "Update",
+                lambda *_: self._quick_cmd("حدّث Vixen"),
+            )
+            make_orb(
+                "⚙",
+                "إعدادات" if self.ar else "Settings",
+                lambda *_: subprocess.Popen(["/usr/local/bin/vixen-control"]),
+            )
             self._highlight_mode_buttons()
-            root.pack_start(mode_row, False, False, 0)
+            root.pack_start(orbs_row, False, False, 0)
 
-            # 3. Google / Gemini Connection Banner (shown when unauthenticated)
+            # 2b. Compact Auth / Update / Crop strips (hidden unless needed)
             self.auth_btn = Gtk.Button(
-                label="🔑 ربط حساب Google / Gemini لتفعيل الذكاء الكامل"
+                label="🔑 ربط Google / لصق مفتاح Gemini"
                 if self.ar
-                else "🔑 Connect Google / Gemini for Full AI"
+                else "🔑 Connect Google / Gemini API Key"
             )
             self.auth_btn.get_style_context().add_class("vixen-btn-cyan")
             self.auth_btn.get_style_context().add_class("vixen-chip-btn")
+            self.auth_btn.set_halign(Gtk.Align.CENTER)
             self.auth_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-google-auth"]))
             root.pack_start(self.auth_btn, False, False, 0)
 
-            # 3b. Auto-Update Available Banner (hidden unless newer version detected)
             self.update_btn = Gtk.Button(
-                label="⬆ يتوفر تحديث جديد لـ Vixen OS — اضغط للتحديث"
+                label="⬆ يتوفر تحديث جديد — اضغط للتحديث"
                 if self.ar
-                else "⬆ Vixen OS update available — click to install"
+                else "⬆ Update available — click to install"
             )
             self.update_btn.get_style_context().add_class("vixen-btn-primary")
             self.update_btn.get_style_context().add_class("vixen-chip-btn")
+            self.update_btn.set_halign(Gtk.Align.CENTER)
             self.update_btn.connect(
                 "clicked",
                 lambda *_: subprocess.Popen(
@@ -521,8 +634,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             root.pack_start(self.update_btn, False, False, 0)
 
-            # 3c. Pending Region Screenshot Attachment Chip
             self.attach_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.attach_bar.get_style_context().add_class("vixen-reply-bubble")
             self.attach_lbl = Gtk.Label(label="📎 لقطة مقصوصة جاهزة" if self.ar else "📎 Cropped screenshot ready", xalign=0.0)
             self.attach_lbl.get_style_context().add_class("vixen-caption")
             btn_rm_attach = Gtk.Button(label="✕")
@@ -532,74 +645,43 @@ def main(argv: list[str] | None = None) -> int:
             self.attach_bar.pack_end(btn_rm_attach, False, False, 0)
             root.pack_start(self.attach_bar, False, False, 0)
 
-            # 4. Prompt Input Row (Entry + Voice Mic + Region Crop + Full Screen + Send)
-            in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-            self.entry = Gtk.Entry()
-            self.entry.set_placeholder_text(
-                "اسألني، اكتب أمر، أو الصق مفتاح AIza..." if self.ar else "Ask, type a command, or paste AIza..."
-            )
-            self.entry.connect("activate", lambda *_: self._submit())
+            # 3. On-Demand Floating Reply Bubble (hidden until active!)
+            self.reply_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            self.reply_card.get_style_context().add_class("vixen-reply-bubble")
 
-            self.btn_mic = Gtk.ToggleButton(label="🎤")
-            self.btn_mic.set_tooltip_text("أمر صوتي (Google Gemini)" if self.ar else "Voice command (Google Gemini)")
-            self.btn_mic.get_style_context().add_class("vixen-chip-btn")
-            self.btn_mic.connect("toggled", self._on_mic_toggled)
-
-            btn_crop = Gtk.Button(label="✂️")
-            btn_crop.set_tooltip_text("قص جزء من الشاشة" if self.ar else "Capture region screenshot")
-            btn_crop.get_style_context().add_class("vixen-chip-btn")
-            btn_crop.connect("clicked", self._on_capture_region)
-
-            self.btn_screen = Gtk.ToggleButton(label="📷")
-            self.btn_screen.set_tooltip_text("افحص الشاشة" if self.ar else "Analyze full screen")
-            self.btn_screen.get_style_context().add_class("vixen-chip-btn")
-
-            btn_go = Gtk.Button(label="◀" if self.ar else "▶")
-            btn_go.get_style_context().add_class("vixen-btn-primary")
-            btn_go.connect("clicked", lambda *_: self._submit())
-
-            in_row.pack_start(self.entry, True, True, 0)
-            in_row.pack_start(self.btn_mic, False, False, 0)
-            in_row.pack_start(btn_crop, False, False, 0)
-            in_row.pack_start(self.btn_screen, False, False, 0)
-            in_row.pack_start(btn_go, False, False, 0)
-            root.pack_start(in_row, False, False, 0)
-
-            # 5. Quick Action Chips (2 tidy rows x 3 columns)
-            grid = Gtk.Grid()
-            grid.set_column_spacing(6)
-            grid.set_row_spacing(6)
-            grid.set_column_homogeneous(True)
-            chips = [
-                ("📸 لقطة Btrfs" if self.ar else "📸 Btrfs Snap", lambda: self._quick_cmd("خذ لقطة")),
-                ("🔄 تحديث" if self.ar else "🔄 Update", lambda: self._quick_cmd("حدّث Vixen")),
-                ("🩺 فحص العتاد" if self.ar else "🩺 Hardware", lambda: self._quick_cmd("فحص العتاد")),
-                ("🛡️ خصوصية" if self.ar else "🛡️ Privacy", lambda: self._quick_cmd("شغّل الخصوصية")),
-                ("🔑 ربط Google" if self.ar else "🔑 Google Auth", lambda: subprocess.Popen(["/usr/local/bin/vixen-google-auth"])),
-                ("⚙ تحكم" if self.ar else "⚙ Control", lambda: subprocess.Popen(["/usr/local/bin/vixen-control"])),
-            ]
-            for idx, (clbl, cb) in enumerate(chips):
-                btn = Gtk.Button(label=clbl)
-                btn.get_style_context().add_class("vixen-badge")
-                btn.get_style_context().add_class("vixen-chip-btn")
-                btn.connect("clicked", lambda _b, fn=cb: fn())
-                grid.attach(btn, idx % 3, idx // 3, 1, 1)
-            root.pack_start(grid, False, False, 0)
-
-            # 6. Gradient Progress Bar
+            r_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             self.progress = Gtk.ProgressBar()
             self.progress.set_fraction(0.0)
-            root.pack_start(self.progress, False, False, 0)
+            r_hdr.pack_start(self.progress, True, True, 0)
 
-            # 7. Compact Scrollable Reply View
+            btn_stop = Gtk.Button(label="⏹")
+            btn_stop.set_tooltip_text("إيقاف" if self.ar else "Stop")
+            btn_stop.get_style_context().add_class("vixen-btn-danger")
+            btn_stop.get_style_context().add_class("vixen-chip-btn")
+            btn_stop.connect("clicked", self._on_stop)
+            r_hdr.pack_start(btn_stop, False, False, 0)
+
+            btn_clear = Gtk.Button(label="🧹")
+            btn_clear.set_tooltip_text("مسح المحادثة" if self.ar else "Clear chat")
+            btn_clear.get_style_context().add_class("vixen-chip-btn")
+            btn_clear.connect("clicked", self._on_clear_history)
+            r_hdr.pack_start(btn_clear, False, False, 0)
+
+            btn_hide_r = Gtk.Button(label="✕")
+            btn_hide_r.set_tooltip_text("إخفاء الرد" if self.ar else "Hide reply")
+            btn_hide_r.get_style_context().add_class("vixen-chip-btn")
+            btn_hide_r.connect("clicked", lambda *_: self._hide_reply())
+            r_hdr.pack_start(btn_hide_r, False, False, 0)
+            self.reply_card.pack_start(r_hdr, False, False, 0)
+
             scroller = Gtk.ScrolledWindow()
-            scroller.set_min_content_height(132)
-            scroller.set_vexpand(True)
+            scroller.set_min_content_height(110)
+            scroller.set_max_content_height(210)
+            scroller.set_propagate_natural_height(True)
             self.log_view = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
             scroller.add(self.log_view)
-            root.pack_start(scroller, True, True, 0)
+            self.reply_card.pack_start(scroller, True, True, 0)
 
-            # 8. Approve / Cancel Confirmation Bar (hidden until needed)
             self.confirm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             self.confirm_lbl = Gtk.Label(label="", xalign=0.0)
             self.confirm_lbl.set_line_wrap(True)
@@ -613,9 +695,8 @@ def main(argv: list[str] | None = None) -> int:
             self.confirm_bar.pack_start(self.confirm_lbl, True, True, 0)
             self.confirm_bar.pack_end(b_no, False, False, 0)
             self.confirm_bar.pack_end(b_ok, False, False, 0)
-            root.pack_start(self.confirm_bar, False, False, 0)
+            self.reply_card.pack_start(self.confirm_bar, False, False, 0)
 
-            # 9. Rollback Checkpoint Bar (hidden until needed)
             self.rb_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             self.rb_lbl = Gtk.Label(label="", xalign=0.0)
             b_rb = Gtk.Button(label="↺ تراجع" if self.ar else "↺ Rollback")
@@ -624,17 +705,27 @@ def main(argv: list[str] | None = None) -> int:
             b_rb.connect("clicked", lambda *_: self._rollback())
             self.rb_bar.pack_start(self.rb_lbl, True, True, 0)
             self.rb_bar.pack_end(b_rb, False, False, 0)
-            root.pack_start(self.rb_bar, False, False, 0)
-
-            greeting = (
-                "أهلاً! أنا رفيقك Vixen AI ومتحكم كامل بالجهاز والإعدادات.\nأمثلة: افتح كروم / proton vpn / تغيير الصورة / بطارية / سطوع 50"
-                if self.ar
-                else "Hi! I'm Vixen AI with full system & settings control.\nExamples: open chrome / proton vpn / change avatar / battery / brightness 50"
-            )
-            self._append(greeting)
+            self.reply_card.pack_start(self.rb_bar, False, False, 0)
+            root.pack_start(self.reply_card, False, False, 0)
 
             self.connect("key-press-event", self._on_key)
             self.connect("delete-event", self._on_delete)
+
+        def _show_reply(self) -> None:
+            self.has_reply_visible = True
+            self.reply_card.show()
+            GLib.idle_add(self.reposition_near_fox)
+
+        def _hide_reply(self) -> None:
+            self.has_reply_visible = False
+            self.reply_card.hide()
+            self.resize(436, 1)
+            GLib.idle_add(self.reposition_near_fox)
+
+        def _cycle_mode(self) -> None:
+            order = ("full_auto", "guarded", "read_only")
+            idx = order.index(self.mode) if self.mode in order else 0
+            self._set_mode(order[(idx + 1) % len(order)])
 
         def _on_delete(self, _w, _e) -> bool:
             self.hide()
@@ -647,8 +738,7 @@ def main(argv: list[str] | None = None) -> int:
             return False
 
         def refresh_auth_banner(self) -> None:
-            connected = _has_gemini_auth()
-            if connected:
+            if _has_gemini_auth():
                 self.auth_btn.hide()
             else:
                 self.auth_btn.show()
@@ -658,16 +748,18 @@ def main(argv: list[str] | None = None) -> int:
             sw = screen.get_width()
             sh = screen.get_height()
             fx, fy = self.companion.get_position()
+            pw, ph = self.get_size()
+            pw = max(436, pw)
+            ph = max(130, ph)
 
-            # Prefer placing card above Fox #4; fall back to below or beside
-            px = fx + (CANVAS_W - POPUP_W) if (fx + CANVAS_W > sw / 2) else fx
-            py = fy - POPUP_H - 6
-            if py < 40:
-                py = fy + CANVAS_H + 6
-            if py + POPUP_H > sh - 12:
-                py = max(40, sh - POPUP_H - 64)
-            px = max(12, min(int(px), max(12, sw - POPUP_W - 12)))
-            py = max(40, min(int(py), max(40, sh - POPUP_H - 12)))
+            px = fx + (CANVAS_W - pw) if (fx + CANVAS_W > sw / 2) else fx
+            py = fy - ph - 8
+            if py < 38:
+                py = fy + CANVAS_H + 8
+            if py + ph > sh - 60:
+                py = max(38, sh - ph - 70)
+            px = max(12, min(int(px), max(12, sw - pw - 12)))
+            py = max(38, min(int(py), max(38, sh - ph - 12)))
             self.move(px, py)
 
         def open_popup(
@@ -678,18 +770,21 @@ def main(argv: list[str] | None = None) -> int:
             initial_prompt: str | None = None,
         ) -> None:
             self.cfg = load_config()
-            self.mode = str(self.cfg.get("mode", "guarded"))
+            self.mode = str(self.cfg.get("mode", "full_auto"))
             self._highlight_mode_buttons()
             self.btn_screen.set_active(bool(with_screen))
-            self.reposition_near_fox()
             self.show_all()
             self.confirm_bar.hide()
             self.rb_bar.hide()
+            if not self.has_reply_visible:
+                self.reply_card.hide()
             if not self.pending_update_ver:
                 self.update_btn.hide()
             if not self.pending_screenshot:
                 self.attach_bar.hide()
             self.refresh_auth_banner()
+            self.resize(436, 1)
+            GLib.idle_add(self.reposition_near_fox)
             self.present()
             self.entry.grab_focus()
 
@@ -711,14 +806,25 @@ def main(argv: list[str] | None = None) -> int:
                 self.open_popup(**kwargs)
 
         def _highlight_mode_buttons(self) -> None:
-            for mid, btn in self.mode_buttons.items():
-                ctx = btn.get_style_context()
-                if mid == self.mode:
-                    ctx.add_class("vixen-mode-active")
-                else:
-                    ctx.remove_class("vixen-mode-active")
+            ctx = self.orb_mode.get_style_context()
+            for cls in ("vixen-orb-full", "vixen-orb-guarded", "vixen-orb-ro"):
+                ctx.remove_class(cls)
+            if self.mode == "full_auto":
+                ctx.add_class("vixen-orb-full")
+                self.orb_mode.set_label("⚡")
+                self.orb_mode_lbl.set_text("تحكم كامل" if self.ar else "Full-Auto")
+            elif self.mode == "guarded":
+                ctx.add_class("vixen-orb-guarded")
+                self.orb_mode.set_label("🛡")
+                self.orb_mode_lbl.set_text("محمي" if self.ar else "Guarded")
+            else:
+                ctx.add_class("vixen-orb-ro")
+                self.orb_mode.set_label("🔒")
+                self.orb_mode_lbl.set_text("قراءة فقط" if self.ar else "Read-Only")
 
         def _append(self, text: str) -> None:
+            if not self.has_reply_visible:
+                self._show_reply()
             buf = self.log_view.get_buffer()
             end = buf.get_end_iter()
             buf.insert(end, text.rstrip() + "\n")

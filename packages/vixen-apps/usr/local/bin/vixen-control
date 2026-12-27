@@ -402,7 +402,87 @@ class ControlCenter(Gtk.Window):
         return box
 
     def _page_store(self) -> Gtk.Box:
+        ar = is_rtl(self.lang)
         box = self._card("nav_store")
+
+        # Snap Store Search & Install card
+        snap_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        snap_card.get_style_context().add_class("vixen-stat-card")
+        s_title = Gtk.Label(
+            label="🛍 متجر Snap (Snap Store)" if ar else "🛍 Snap Store",
+            xalign=1.0 if ar else 0.0,
+        )
+        s_title.get_style_context().add_class("vixen-heading")
+        snap_card.pack_start(s_title, False, False, 0)
+
+        s_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        s_entry = Gtk.Entry()
+        s_entry.set_placeholder_text(
+            "ابحث أو اكتب اسم برنامج (مثال: code, telegram-desktop, vlc)"
+            if ar
+            else "Search or type snap package (e.g. code, telegram-desktop, vlc)"
+        )
+        b_search = Gtk.Button(label="🔍 بحث" if ar else "🔍 Search")
+        b_search.get_style_context().add_class("vixen-btn-cyan")
+        b_install = Gtk.Button(label="⬇ تثبيت" if ar else "⬇ Install")
+        b_install.get_style_context().add_class("vixen-btn-primary")
+        b_open_store = Gtk.Button(label="🛍 فتح Snap Store" if ar else "🛍 Open Snap Store")
+
+        s_out = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        s_out.set_size_request(-1, 86)
+        s_scroll = Gtk.ScrolledWindow()
+        s_scroll.add(s_out)
+
+        def on_snap_find(*_args) -> None:
+            q = s_entry.get_text().strip()
+            if not q:
+                return
+            b_search.set_sensitive(False)
+            s_out.get_buffer().set_text("عم نبحث في Snap Store..." if ar else "Searching Snap Store...")
+
+            def worker() -> None:
+                try:
+                    res = subprocess.run(
+                        ["snap", "find", q],
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                        check=False,
+                    )
+                    lines = (res.stdout or res.stderr or "No results.").splitlines()[:8]
+                    txt = "\n".join(lines)
+                except Exception as exc:
+                    txt = f"Snap error: {exc}"
+                GLib.idle_add(lambda: (s_out.get_buffer().set_text(txt), b_search.set_sensitive(True)))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def on_snap_install(*_args) -> None:
+            pkg = s_entry.get_text().strip().split()[0] if s_entry.get_text().strip() else ""
+            if not pkg:
+                return
+            inner = f"snap install {shlex.quote(pkg)}; read -r -p Done"
+            subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+
+        def on_open_snap_store(*_args) -> None:
+            if subprocess.call(["which", "snap-store"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                subprocess.Popen(["snap-store"], start_new_session=True)
+            else:
+                inner = "snap install snap-store && snap-store"
+                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+
+        s_entry.connect("activate", on_snap_find)
+        b_search.connect("clicked", on_snap_find)
+        b_install.connect("clicked", on_snap_install)
+        b_open_store.connect("clicked", on_open_snap_store)
+        s_row.pack_start(s_entry, True, True, 0)
+        s_row.pack_start(b_search, False, False, 0)
+        s_row.pack_start(b_install, False, False, 0)
+        snap_card.pack_start(s_row, False, False, 0)
+        snap_card.pack_start(s_scroll, False, False, 0)
+        snap_card.pack_start(b_open_store, False, False, 0)
+        box.pack_start(snap_card, False, False, 0)
+
         checks: dict[str, Gtk.CheckButton] = {}
         installed_out = run_text(["dpkg-query", "-W", "-f=${Package}\n"])
         installed = set(installed_out.splitlines())

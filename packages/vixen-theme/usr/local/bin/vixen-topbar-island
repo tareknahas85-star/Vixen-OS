@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.1.0 — Option B Dynamic Island genmon widget.
+
+Displays live Drive Guard status dot + Time + Day + Date + cached Weather
+in a sleek centered pill. Click opens Vixen Control Center.
+Never blocks the panel when offline (2.5s timeout + 20-min /tmp cache).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html
+import json
+import os
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+WEATHER_CACHE = Path("/tmp/vixen-weather.json")
+DRIVE_GUARD_JSON = Path("/run/vixen-drive-guard.json")
+CACHE_TTL_SEC = 1200  # 20 minutes
+
+AR_DAYS = ("الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
+AR_MONTHS = (
+    "", "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def _drive_dot_color(guard_path: Path = DRIVE_GUARD_JSON) -> tuple[str, str]:
+    try:
+        if guard_path.is_file():
+            st = str(json.loads(guard_path.read_text(encoding="utf-8")).get("status", "healthy")).lower()
+            if st == "critical":
+                return ("#E63946", "CRITICAL")
+            if st == "warning":
+                return ("#F4A261", "WARNING")
+    except Exception:
+        pass
+    return ("#2EC4B6", "HEALTHY")
+
+
+def fetch_cached_weather(cache_path: Path = WEATHER_CACHE, now: float | None = None, allow_network: bool = True) -> str:
+    cur = time.time() if now is None else now
+    cached_txt = ""
+    cached_ts = 0.0
+    try:
+        if cache_path.is_file():
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            cached_txt = str(data.get("text", "")).strip()
+            cached_ts = float(data.get("ts", 0.0))
+            if cached_txt and (cur - cached_ts) < CACHE_TTL_SEC:
+                return cached_txt
+    except Exception:
+        pass
+
+    if not allow_network:
+        return cached_txt
+
+    # Rate-limit failed retries to 2 minutes
+    if (cur - cached_ts) < 120 and not cached_txt:
+        return ""
+
+    # Fire-and-forget quick fetch with 2.5s timeout (save result even if empty so offline stays instant)
+    try:
+        req = urllib.request.Request(
+            "https://wttr.in/?format=%t+%c",
+            headers={"User-Agent": "curl/8.0 VixenOS"},
+        )
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            txt = resp.read().decode("utf-8", errors="ignore").strip()
+            txt = " ".join(txt.split())[:24]
+            if txt and "unknown" not in txt.lower():
+                cache_path.write_text(json.dumps({"text": txt, "ts": cur}), encoding="utf-8")
+                return txt
+    except Exception:
+        try:
+            cache_path.write_text(json.dumps({"text": cached_txt, "ts": cur}), encoding="utf-8")
+        except Exception:
+            pass
+    return cached_txt
+
+
+def format_island_markup(
+    when: dt.datetime | None = None,
+    weather: str = "",
+    dot_color: str = "#2EC4B6",
+    drive_status: str = "HEALTHY",
+    ar: bool = False,
+) -> str:
+    now = when or dt.datetime.now()
+    t_str = now.strftime("%H:%M")
+    if ar:
+        d_str = f"{AR_DAYS[now.weekday()]} {now.day} {AR_MONTHS[now.month]}"
+    else:
+        d_str = now.strftime("%a %d %b")
+
+    parts = [
+        f"<span foreground='{dot_color}'>●</span>",
+        f"<span foreground='#FFFFFF' weight='bold'>{html.escape(t_str)}</span>",
+        f"<span foreground='#8EA8C6'>•</span>",
+        f"<span foreground='#D8E6F5'>{html.escape(d_str)}</span>",
+    ]
+    if weather:
+        parts.append("<span foreground='#8EA8C6'>•</span>")
+        parts.append(f"<span foreground='#F4A261'>{html.escape(weather)}</span>")
+
+    line = " ".join(parts)
+    tip = f"Vixen OS Dynamic Island\nDrive Guard: {drive_status}\n{d_str} {t_str}"
+    if weather:
+        tip += f"\nWeather: {weather}"
+    tip += "\nClick to open Control Center"
+    return f"<txt> {line} </txt>\n<click>/usr/local/bin/vixen-control</click>\n<tool>{html.escape(tip)}</tool>"
+
+
+def main() -> int:
+    ar = is_ar_locale()
+    dot_color, drive_status = _drive_dot_color()
+    weather = fetch_cached_weather(allow_network=True)
+    # Trigger lightweight non-blocking refresh if stale doesn't matter; genmon updates every 15s
+    print(format_island_markup(weather=weather, dot_color=dot_color, drive_status=drive_status, ar=ar))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
