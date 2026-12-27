@@ -2,31 +2,31 @@
   "channel": "v2",
   "version": "2.0.0~git202612272118.57675f1",
   "commit": "57675f1",
-  "published_at": "2026-12-27T21:18:18Z",
+  "published_at": "2026-12-27T21:18:07Z",
   "packages": {
     "vixen-ai": {
       "version": "2.0.0~git202612272118.57675f1",
       "filename": "vixen-ai_2.0.0~git202612272118.57675f1_all.deb",
-      "sha256": "557f41e9e5beb9ac6d36c4c95fbe44cc6a818a6fc2199f994f4dba0d26764c2b",
-      "size": 113820
+      "sha256": "c69178ee90732b7bbf1c75b49993eba40fad946605008772471dbd53b14bfeec",
+      "size": 113756
     },
     "vixen-apps": {
       "version": "2.0.0~git202612272118.57675f1",
       "filename": "vixen-apps_2.0.0~git202612272118.57675f1_all.deb",
-      "sha256": "3e16ec9b830a82b718649f535ec4c08aff44e019426646605e80d79a81b01a5e",
-      "size": 66808
+      "sha256": "3ad6d417b63bfc0549a940fb1fdd68d9104a2637327ebf35c52dafca782000ff",
+      "size": 66810
     },
     "vixen-core": {
       "version": "2.0.0~git202612272118.57675f1",
       "filename": "vixen-core_2.0.0~git202612272118.57675f1_all.deb",
-      "sha256": "35ad60450beab0ffaabd9713f48361d80f6f0eeef9ce03edcb148c56aa92e789",
-      "size": 36504
+      "sha256": "32d47e7035fbc7cb3e2ee4073dcfe2cec21f7c97b7a2447a4ebd20302ee9cc45",
+      "size": 36510
     },
     "vixen-theme": {
       "version": "2.0.0~git202612272118.57675f1",
       "filename": "vixen-theme_2.0.0~git202612272118.57675f1_all.deb",
-      "sha256": "8cd3345151bf5b6ee0e3da94c9a19926f7fa7c46afac03f624f046f917ce081a",
-      "size": 1077470
+      "sha256": "f397c2f22e9094ccb17e139a8fefc4def44c97bdf7009458ced19d13ee9c5686",
+      "size": 1077472
     }
   }
 }
