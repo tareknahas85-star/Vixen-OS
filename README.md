@@ -18,42 +18,38 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-v200">What's New</a> &nbsp;·&nbsp;
+  <a href="#whats-new-in-v210">What's New</a> &nbsp;·&nbsp;
   <a href="#english">English</a> &nbsp;·&nbsp;
   <a href="#arabic">بالعربي (شامي)</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS v2.0.0 — Live Desktop with Fox #4 AI Popup, Voice Mic, Region Crop & Floating Dock" width="90%">
+  <img src="docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS v2.1.0 — Option B Dynamic Island Top Bar, Live Telemetry & Style 1 Spotlight Fox #4" width="90%">
 </p>
 
 ## Screenshots / لقطات شاشة حقيقية
 
-> All screenshots below were captured directly from the live **`vixen-os-2.0.0-full.img.xz`** release running in QEMU — zero mockups.
+> All screenshots below were captured directly from the live **`vixen-os-2.1.0-full.img.xz`** release running in QEMU — zero mockups.
 
-| Live Desktop & Fox #4 Companion | Modern App Drawer (`Super + D`) |
+| Live Desktop & Transparent Fox #4 | Native Cyber-Glass Power Menu |
 | :---: | :---: |
-| ![Vixen OS Live Desktop & Fox #4](docs/screenshots/01-desktop-fox-ai.png) | ![Vixen OS App Drawer](docs/screenshots/02-app-drawer.png) |
-| **Control Center (`Super + S`)** | **Fox #4 Avatar Studio (7 Poses)** |
-| ![Vixen OS Control Center](docs/screenshots/03-control-center.png) | ![Vixen OS Fox Avatar Studio](docs/screenshots/04-avatar-studio.png) |
-
-<p align="center">
-  <img src="docs/screenshots/05-setup-wizard.png" alt="Vixen OS v2.0.0 — First-Boot Bilingual Setup Wizard" width="70%">
-</p>
+| ![Vixen OS Live Desktop & Fox #4](docs/screenshots/01-desktop-fox-ai.png) | ![Vixen OS Cyber-Glass Power Menu](docs/screenshots/07-power-menu.png) |
+| **Modern App Drawer (`Super + D`)** | **Control Center & Snap Store (`Super + S`)** |
+| ![Vixen OS App Drawer](docs/screenshots/02-app-drawer.png) | ![Vixen OS Control Center](docs/screenshots/03-control-center.png) |
+| **Fox #4 Avatar Studio (7 Poses)** | **First-Boot Bilingual Setup Wizard** |
+| ![Vixen OS Fox Avatar Studio](docs/screenshots/04-avatar-studio.png) | ![Vixen OS First-Boot Setup Wizard](docs/screenshots/05-setup-wizard.png) |
 
 ---
 
-## What's New in v2.0.0
+## What's New in v2.1.0
 
-| Area | v0.1.0-rc1 | **Vixen OS v2.0.0** |
+| Area | Earlier (`v2.0.0`) | **Vixen OS v2.1.0** |
 |---|---|---|
-| **Visual Identity** | Pixel dark theme | **Cyber-Glass navy/cyan/orange design system** (`#0B192C`, `#00B4D8`, `#F15A24`, `#F4A261`) across GRUB, Login/Lock, GTK3 & XFWM4 |
-| **Desktop Stack** | Openbox + `tint2` + `yad` dialogs | **XFCE 4.20 (native compositor)** + transparent `20×20` window buttons + sleek **App Drawer (`Super + D`)** + **7-pose Fox Avatar Studio** + **`AR/EN` (`Alt + Shift`)** top-bar indicator |
-| **AI Companion** | None | **Interactive Fox #4 Companion (`Super + Space`)** with PangoCairo Arabic RTL, inline frosted popup, **Voice Mic 🎤** (Google Gemini audio), **Region Crop ✂️**, **conversation memory & multi-step agentic loop**, and auto-update alerts |
-| **AI Control & Safety** | None | **Full-system Gemini control plane** (`vixen-execd` + desktop `runuser` bridge), inline **Gemini API Key** box + Google Account OAuth, **3 autonomy modes**, and **4 silent guardrails** |
-| **Pre-installed Apps** | Basic browser & wizard | **Google Chrome** (default browser) + **Proton VPN** + native Python/GTK3 **Setup Wizard** & **Control Center** |
-| **Storage & Updates** | `ext4` + single build script | **Btrfs (`compress=zstd:3,noatime`)** with GRUB rollback snapshots, **4 modular `.deb` packages**, **Direct GitHub Updates (`vixen-update`)**, and **`Vixen-Installer.exe`** |
+| **Top Bar** | Basic panel clock & controls | **Option B Ultra-Slim Dynamic Island** — Drive Guard dot, Time, Day, Date, cached weather, **live `CPU%` / `RAM` / `SD/USB R/W` / `NET ↓/↑` telemetry**, clipboard (`Super + V`), `AR/EN`, and circular `#F15A24` Power button |
+| **Fox #4 AI Popup** | Full frosted card | **Style 1 Minimal Spotlight Pill** — transparent outer shell, glowing pill bar (`✦`, `🎤`, `✂`, `📷`, send orb), 4 circular icon orbs (Mode / Snapshot / Update / Settings), on-demand reply bubble |
+| **Power & Restart** | Restart blocked in XFCE | **Fixed Restart/Shutdown** (`libpam-systemd` + Polkit `login1`/`xfsm` rules) + native **Cyber-Glass Power Menu** (`Lock`, `Suspend`, `Restart`, `Shutdown`, `Logout`) |
+| **App Ecosystem** | `apt` + Chrome + Proton VPN | Added **Snap Store** (`snapd` + `apparmor` + `/snap/bin`), Snap search/install inside **Control Center**, and Snap discovery in **App Drawer** (`~110 MB` smaller image by removing duplicate `firefox-esr`) |
 
 ---
 
@@ -130,16 +126,14 @@ sudo vixen-update apply
 
 ## بالعربي (لهجة شامية)
 
-**Vixen OS v2.0.0** هو نظام **Debian 13** حقيقي وكامل على فلاشة USB أو كرت ذاكرة SD، مستوحى من كمبيوتر **Osborne Vixen (1984)**. بتحط الفلاشة بأي كمبيوتر تقريباً (BIOS أو UEFI)، بتقلّع على سطح مكتبك وملفاتك وخزنتك المشفّرة، وما بتترك ولا أثر عالجهاز المضيف.
+**Vixen OS v2.1.0** هو نظام **Debian 13** حقيقي وكامل على فلاشة USB أو كرت ذاكرة SD، مستوحى من كمبيوتر **Osborne Vixen (1984)**. بتحط الفلاشة بأي كمبيوتر تقريباً (BIOS أو UEFI)، بتقلّع على سطح مكتبك وملفاتك وخزنتك المشفّرة، وما بتترك ولا أثر عالجهاز المضيف.
 
-### شو الجديد بالنسخة الرسمية v2.0.0؟
-- **رفيق سطح المكتب الثعلب التفاعلي (`Fox #4`):** شفاف بالكامل مع كومبوزيتور **XFWM4 الأصلي** وخط عربي متّصل عبر `PangoCairo`. بس تكبس عليه (أو `Super + Space`) بتطلع بطاقتو مباشرة فوقو بدون نوافذ كبيرة مزعجة!
-- **صوت 🎤 وقص شاشة ✂️ وذاكرة محادثة:** احكي مع الثعلب بالمايك (تحليل عبر Google Gemini)، قص أي مربع عالشاشة واسألو عنو، ومع ذاكرة 12 رسالة وحلقة تنفيذ متعدّدة الخطوات (`Agentic Loop`) + تنبيه تحديثات تلقائي.
-- **تحكم كامل عبر Gemini (`vixen-ai`):** افتح **مركز التحكم ← ذكاء Vixen** لتحط مفتاح `AIza...` وتختبرو (أو اربط حساب Google OAuth، أو الصق المفتاح مباشرة بالثعلب)، مع **3 أوضاع صلاحيات** (`Full-Auto` افتراضي / `Guarded` / `Read-Only`) و**4 حواجز أمان صامتة** (Snapshot تلقائي قبل كل تعديل + جدار عزل القرص الداخلي وNVRAM + زر إيقاف `Super + Esc` + حماية ضد الـ Prompt Injection).
-- **سطح مكتب `Vixen-CyberGlass` أنيق:** أزرار نوافذ شفافة `20×20`، **درج برامج عصري (`Super + D`)** بدل قائمة Start القديمة، **استوديو 7 وضعيات لصور الثعلب**، مؤشر لغة الكيبورد **`AR / EN` (`Alt + Shift`)** بالشريط العلوي، وشاشة دخول وقفل بزوايا ناعمة.
-- **برامج جاهزة من أول إقلاع:** **Google Chrome** (المتصفح الافتراضي) و**Proton VPN** مثبّتين مسبقاً.
-- **تثبيت سهل وتحديث مباشر:** مثبّت Windows بخطوة وحدة (`Vixen-Installer.exe`) + تحديث مباشر من GitHub (`sudo vixen-update apply` أو زر مركز التحكم) بدون إعادة حرق الفلاشة.
-- **تخزين Btrfs بضغط `zstd:3`:** أخف كتابة عالفلاشة مع تراجع فوري من الثعلب أو من قائمة **GRUB**، ومختبر بـ QEMU على وضعَي **BIOS** و**UEFI**.
+### شو الجديد بالنسخة الرسمية v2.1.0؟
+- **الشريط العلوي Dynamic Island (الخيار B):** شريط رفيع جداً بيعرض نقطة صحة الفلاشة، الساعة واليوم والتاريخ والطقس، ومراقبة لحظية لـ **`CPU%` / `RAM` / قراءة وكتابة `SD/USB` / سرعة `NET`**، سجل الحافظة **`Super + V`**، مؤشر **`AR / EN`**، وزر طاقة دائري `#F15A24`.
+- **نافذة الثعلب Spotlight (الستايل 1):** كبسولة شفافة بسيطة ومتوهجة فوق **Fox #4** مع `✦` و`🎤` و`✂` و`📷` و4 أزرار دائرية سريعة (الوضع / لقطة / تحديث / إعدادات) وفقاعة رد بتطلع عند الحاجة بس.
+- **إصلاح إعادة التشغيل والإطفاء + قائمة طاقة Cyber-Glass:** إضافة `libpam-systemd` وقواعد Polkit `login1`/`xfsm` مع نافذة `vixen-power-menu` الجديدة (قفل، تعليق، إعادة تشغيل، إطفاء، تسجيل خروج).
+- **متجر Snap جاهز:** تثبيت وتفعيل `snapd` و`apparmor` وربط البحث والتثبيت مباشرة داخل **مركز التحكم** و**درج البرامج (`Super + D`)** (وحجم صورة أصغر بـ ~110 MB بعد إزالة `firefox-esr` المكرّر).
+- **وكل ميزات v2.0.0:** Google Chrome (افتراضي)، Proton VPN، ربط حساب Google / Gemini API، 3 أوضاع صلاحيات + 4 حواجز أمان صامتة، استوديو 7 وضعيات لصور الثعلب، مثبّت `Vixen-Installer.exe`، وتخزين **Btrfs (`zstd:3`)** مع تحديث مباشر من GitHub.
 
 </div>
 
