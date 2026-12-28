@@ -52,10 +52,11 @@ def fetch_cached_weather(cache_path: Path = WEATHER_CACHE, now: float | None = N
     try:
         if cache_path.is_file():
             data = json.loads(cache_path.read_text(encoding="utf-8"))
-            cached_txt = str(data.get("text", "")).strip()
-            cached_ts = float(data.get("ts", 0.0))
-            if cached_txt and (cur - cached_ts) < CACHE_TTL_SEC:
-                return cached_txt
+            if data.get("unit") == "m":
+                cached_txt = str(data.get("text", "")).strip()
+                cached_ts = float(data.get("ts", 0.0))
+                if cached_txt and (cur - cached_ts) < CACHE_TTL_SEC:
+                    return cached_txt
     except Exception:
         pass
 
@@ -69,18 +70,18 @@ def fetch_cached_weather(cache_path: Path = WEATHER_CACHE, now: float | None = N
     # Fire-and-forget quick fetch with 2.5s timeout (save result even if empty so offline stays instant)
     try:
         req = urllib.request.Request(
-            "https://wttr.in/?format=%t+%c",
+            "https://wttr.in/?m&format=%t+%c",
             headers={"User-Agent": "curl/8.0 VixenOS"},
         )
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             txt = resp.read().decode("utf-8", errors="ignore").strip()
             txt = " ".join(txt.split())[:24]
             if txt and "unknown" not in txt.lower():
-                cache_path.write_text(json.dumps({"text": txt, "ts": cur}), encoding="utf-8")
+                cache_path.write_text(json.dumps({"text": txt, "ts": cur, "unit": "m"}), encoding="utf-8")
                 return txt
     except Exception:
         try:
-            cache_path.write_text(json.dumps({"text": cached_txt, "ts": cur}), encoding="utf-8")
+            cache_path.write_text(json.dumps({"text": cached_txt, "ts": cur, "unit": "m"}), encoding="utf-8")
         except Exception:
             pass
     return cached_txt

@@ -4,6 +4,24 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.1.1] — 2026-12-28
+
+Hotfix release fixing the duplicate clipboard manager login popup, forcing Celsius (`°C`) weather in the Dynamic Island, updating the Setup Wizard heading, and protecting `gh-pages` update channels against branch-run downgrades.
+
+### شو الجديد بالنسخة v2.1.1 (بالشامي)
+- **إلغاء رسالة `Xfce Clipboard Manager is already running` عند الإقلاع:** عطّلنا الـ autostart المكرّر (`vixen-clipman.desktop`) لأن إضافة الشريط `xfce4-clipman-plugin` شغّالة أصلاً، ورفعنا `THEME_VERSION` لـ `v2.1.5` حتى يتطبّق الإصلاح تلقائياً على أنظمة `v2.1.0` عبر التحديث المباشر.
+- **الطقس دائماً بالدرجة المئوية (`°C`):** عدّلنا رابط `wttr.in` في Dynamic Island لـ `?m&format=%t+%c` مع تجاهل وحذف كاش الفهرنهايت القديم تلقائياً.
+- **تحديث عنوان معالج التجهيز الأول:** من `v2.0` إلى `v2.1`.
+- **حماية قنوات التحديث على `gh-pages`:** منع أي بناء فرعي أبطأ من إرجاع `apt/v2` لإصدار أقدم بعد نشر Tag أحدث.
+
+### Added & Fixed (English)
+- **Duplicate `clipman` Popup Fix**: Disabled redundant `vixen-clipman.desktop` autostart (`Hidden=true`, `X-GNOME-Autostart-enabled=false`) and bumped `vixen-theme-apply` `THEME_VERSION` to `v2.1.5` so existing `v2.1.0` systems sync the fix automatically on upgrade.
+- **Celsius (`°C`) Weather**: Switched `vixen-topbar-island` to `https://wttr.in/?m&format=%t+%c`, tagged cached entries with `"unit": "m"`, ignored legacy cache files missing that marker, and cleared `/tmp/vixen-weather.json` during theme sync.
+- **Setup Wizard Heading**: Updated `welcome_heading` in `i18n.py` from `v2.0` to `v2.1`.
+- **Monotonic Update Publishing**: Added a `dpkg --compare-versions` guard in `.github/workflows/build-v2.yml` so branch CI runs cannot downgrade a newer published tag on `gh-pages`.
+
+---
+
 ## [2.1.0] — 2026-12-27
 
 Major UX polish release featuring the **Option B Ultra-Slim Dynamic Island Top Bar**, **Style 1 Minimal Spotlight Fox Popup**, fixed **Restart/Shutdown** with a native Cyber-Glass **Power Menu**, **Clipboard History (`Super + V`)**, and pre-configured **Snap Store** support.

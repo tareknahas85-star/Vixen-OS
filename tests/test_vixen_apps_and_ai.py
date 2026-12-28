@@ -477,6 +477,31 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
         self.assertIn("xfce4-clipman-plugin", panel_xml)
         self.assertIn("vixen-power-menu.desktop", panel_xml)
 
+    def test_v215_hotfix_celsius_and_clipman(self):
+        # 1. Dynamic Island enforces Celsius (&m) and invalidates legacy Fahrenheit caches
+        island_src = (REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-topbar-island").read_text(encoding="utf-8")
+        self.assertIn("https://wttr.in/?m&format=%t+%c", island_src)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "vixen-weather.json"
+            cache.write_text(json.dumps({"text": "+39°F ☁", "ts": 1000.0}), encoding="utf-8")
+            self.assertEqual(topbar_island.fetch_cached_weather(cache_path=cache, now=1010.0, allow_network=False), "")
+            cache.write_text(json.dumps({"text": "+12°C ☁", "ts": 1000.0, "unit": "m"}), encoding="utf-8")
+            self.assertEqual(topbar_island.fetch_cached_weather(cache_path=cache, now=1010.0, allow_network=False), "+12°C ☁")
+
+        # 2. Duplicate clipman autostart disabled
+        clipman_desktop = (
+            REPO_ROOT / "packages/vixen-theme/etc/skel/.config/autostart/vixen-clipman.desktop"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Hidden=true", clipman_desktop)
+        self.assertIn("X-GNOME-Autostart-enabled=false", clipman_desktop)
+
+        # 3. Theme apply marker bumped to v2.1.5 so v2.1.0 upgrades sync cleanly
+        theme_apply_src = (REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-theme-apply").read_text(encoding="utf-8")
+        self.assertIn('THEME_VERSION = "v2.1.5"', theme_apply_src)
+
+        # 4. Setup wizard heading updated to v2.1
+        self.assertIn("v2.1", MESSAGES["welcome_heading"]["ar"])
+
 
 if __name__ == "__main__":
     unittest.main()

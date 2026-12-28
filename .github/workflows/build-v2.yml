@@ -68,7 +68,7 @@ jobs:
             VER="${GITHUB_REF_NAME#v}"
             CHAN="stable"
           else
-            VER="2.0.0~git$(date -u +%Y%m%d%H%M).${GITHUB_SHA::7}"
+            VER="2.1.1~git$(date -u +%Y%m%d%H%M).${GITHUB_SHA::7}"
             CHAN="v2"
           fi
           echo "deb_version=${VER}" >> "$GITHUB_OUTPUT"
@@ -276,6 +276,14 @@ jobs:
           publish_channel() {
             local chan="$1"
             local dst="$WORK/apt/$chan"
+            if [ -f "$dst/manifest.json" ]; then
+              local existing_ver
+              existing_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$dst/manifest.json" 2>/dev/null || true)"
+              if [ -n "$existing_ver" ] && dpkg --compare-versions "$existing_ver" gt "$DEB_VER"; then
+                echo "Skipping channel $chan: existing version $existing_ver > candidate $DEB_VER"
+                return 0
+              fi
+            fi
             rm -rf "$dst"
             mkdir -p "$dst"
             cp /tmp/vixen-debs/*.deb /tmp/vixen-debs/SHA256SUMS /tmp/vixen-debs/manifest.json "$dst/"
@@ -341,29 +349,30 @@ jobs:
             *-alpha*|*-beta*|*-rc*) IS_PRE=1 ;;
           esac
 
-          cat > /tmp/release-notes.md <<'NOTES'
-          ## تثبيت سريع بخطوة وحدة (Windows)
-          1. نزّل **`Vixen-Installer.exe`** من تحت وشغّلو.
-          2. وصّل فلاشة USB أو كرت ذاكرة SD (16GB أو أكتر) واختارها — **كل شي عليها رح ينمسح**.
-          3. اكبس **«ابدأ التثبيت»**: الأداة بتفحص صحة الفلاشة، بتحمّل الصورة من GitHub وتتحقق من `SHA-256`، بتفكها وتكتبها وتتحقق منها بايت-ببايت، ولما تخلص بتكتبلك **دن!**.
+          cat > /tmp/release-notes.md <<NOTES
+          <p align="center">
+            <img src="https://raw.githubusercontent.com/tareknahas85-star/Vixen-OS/main/docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS ${TAG} — Option B Dynamic Island Top Bar, Live Telemetry & Style 1 Spotlight Fox #4" width="90%">
+          </p>
 
-          *(بعد ما يقلّع النظام، فيك تحدّث مباشرة من GitHub بدون إعادة حرق عبر زر **«فحص وتحديث Vixen OS»** في مركز التحكم أو بأمر `sudo vixen-update apply`.)*
+          ## تثبيت سريع بخطوة وحدة (Windows)
+          1. نزّل **\`Vixen-Installer.exe\`** من تحت وشغّلو.
+          2. وصّل فلاشة USB أو كرت ذاكرة SD (16GB أو أكتر) واختارها — **كل شي عليها رح ينمسح**.
+          3. اكبس **«ابدأ التثبيت»**: الأداة بتفحص صحة الفلاشة، بتحمّل الصورة من GitHub وتتحقق من \`SHA-256\`، بتفكها وتكتبها وتتحقق منها بايت-ببايت، ولما تخلص بتكتبلك **دن!**.
+
+          *(بعد ما يقلّع النظام، فيك تحدّث مباشرة من GitHub بدون إعادة حرق عبر زر **«فحص وتحديث Vixen OS»** في مركز التحكم أو بأمر \`sudo vixen-update apply\`.)*
 
           ---
 
           ## One-Click Install (Windows)
-          1. Download **`Vixen-Installer.exe`** below and run it.
+          1. Download **\`Vixen-Installer.exe\`** below and run it.
           2. Plug in a 16 GB+ USB drive or SD card and select it (**all data on it will be erased**).
-          3. Click **Start Install** — it health-checks the drive, downloads & verifies the image, streams `.img.xz` directly onto the stick with byte-for-byte read-back verification, and prints **Done!**.
+          3. Click **Start Install** — it health-checks the drive, downloads & verifies the image, streams \`.img.xz\` directly onto the stick with byte-for-byte read-back verification, and prints **Done!**.
 
-          ## What's Inside Vixen OS v2.0.0
-          - **Debian 13 (`trixie`) + Btrfs (`compress=zstd:3,noatime`)** with automatic checkpoints & instant **GRUB rollback snapshots**
-          - **Interactive Fox #4 Desktop Companion (`Super + Space`)** — native XFWM4 RGBA transparency, PangoCairo Arabic RTL rendering, inline Cyber-Glass popup, **Voice Commands (🎤)** via Google Gemini audio, **Region Screenshot Crop (✂️)**, **conversation memory & multi-step agentic loop**, and automatic update alerts
-          - **Full System & Desktop Control (`vixen-ai`)** — `Full-Auto` (default) / `Guarded` / `Read-Only` modes, 4 silent safety guardrails, inline **Gemini API Key (`AIza...`)** box in Control Center & Fox #4, plus Google Account (`gemini-cli` OAuth) onboarding
-          - **Cyber-Glass Desktop (`Vixen-CyberGlass`)** — GTK3 + transparent `20x20` XFWM4 window buttons, sleek **App Drawer (`Super + D`)**, 7-pose **Fox Avatar Studio**, **`AR/EN` (`Alt + Shift`)** top-bar keyboard indicator, and unified rounded login/lock screen
-          - **Pre-installed Daily Apps** — **Google Chrome** (default browser) and **Proton VPN**
-          - **Direct GitHub Updates (`vixen-update`)** via GitHub Pages (`stable` & `v2` channels)
-          - **Cold-boot verified in QEMU** under both **BIOS** and **UEFI** (`cache=none`)
+          ## What's New in Vixen OS ${TAG}
+          - **Fixed duplicate clipboard manager popup** (\`vixen-clipman.desktop\` disabled; \`vixen-theme-apply\` \`v2.1.5\` syncs cleanly on in-OS upgrades)
+          - **Celsius (\`°C\`) weather** enforced in the Option B Dynamic Island (\`wttr.in/?m&format=%t+%c\`) with automatic invalidation of legacy Fahrenheit cache entries
+          - **Updated Setup Wizard heading** (\`v2.0\` → \`v2.1\`) & **monotonic \`gh-pages\` update guard**
+          - **Everything from v2.1.0:** Option B Ultra-Slim Dynamic Island + live \`CPU%\`/\`RAM\`/\`SD\`/\`NET\` telemetry, Style 1 Minimal Spotlight Fox #4 popup, Restart/Shutdown fix + native Cyber-Glass Power Menu, pre-installed **Snap Store** (\`snapd\` + \`apparmor\`), Google Chrome (default), Proton VPN, Btrfs (\`compress=zstd:3,noatime\`) with GRUB snapshots, and QEMU BIOS + UEFI cold-boot verification
           NOTES
 
           if [ "$IS_PRE" -eq 1 ]; then

@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-THEME_VERSION = "v2.1.4"
+THEME_VERSION = "v2.1.5"
 MARKER = Path.home() / ".config" / "vixen-theme-applied"
 WALLPAPER = "/usr/share/vixen/wallpaper-v2.jpg"
 DPI_FILE = Path("/run/vixen-dpi")
@@ -71,6 +71,12 @@ def sync_skel_configs(force: bool = False) -> bool:
         if src.is_file():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+
+    # Invalidate any legacy Fahrenheit weather cache after upgrade
+    try:
+        Path("/tmp/vixen-weather.json").unlink(missing_ok=True)
+    except OSError:
+        pass
 
     # Remove legacy firefox launcher in launcher-11 if replacing with Chrome
     old_ff = USER_CFG / "xfce4/panel/launcher-11/firefox-esr.desktop"
