@@ -174,13 +174,15 @@ jobs:
           echo "Starting desktop capture as $(id) DISPLAY=$DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
 
           # Wait for xfce4-panel + Dynamic Island + telemetry widgets to render
-          for _i in $(seq 1 45); do
+          for _i in $(seq 1 60); do
             pgrep -x xfce4-panel >/dev/null 2>&1 && break
             sleep 1
           done
-          sleep 10
+          sleep 18
           xrandr -s 1280x800 2>/dev/null || true
-          sleep 3
+          # Dismiss duplicate xfce4-clipman autostart warning dialog (fixed in main; panel plugin still runs)
+          pkill -x xfce4-clipman 2>/dev/null || true
+          sleep 4
 
           # Ensure vixen-companion is running and listening on its control socket
           if [ ! -S "${XDG_RUNTIME_DIR}/vixen-companion.sock" ]; then
@@ -192,6 +194,10 @@ jobs:
           done
           sleep 5
           ls -la "${XDG_RUNTIME_DIR}/vixen-companion.sock" || true
+          # Wait once more to guarantee both panels are drawn & no stray clipman dialog remains
+          pkill -x xfce4-clipman 2>/dev/null || true
+          pgrep -a xfce4-panel || true
+          sleep 2
 
           # 1. Clean Live Desktop (Option B Dynamic Island + CPU/RAM/SD/NET + transparent Fox #4)
           scrot -o /var/tmp/vixen-shots/01-desktop-fox-ai.png

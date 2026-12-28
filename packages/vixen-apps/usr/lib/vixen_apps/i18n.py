@@ -12,7 +12,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
     "step_vault": {"en": "Vault", "ar": "الخزنة"},
     "step_ai": {"en": "Vixen AI", "ar": "ذكاء Vixen"},
     "step_apply": {"en": "Finish", "ar": "تطبيق"},
-    "welcome_heading": {"en": "Welcome to Vixen OS v2.0", "ar": "أهلين فيك بـ Vixen OS v2.0"},
+    "welcome_heading": {"en": "Welcome to Vixen OS v2.1", "ar": "أهلين فيك بـ Vixen OS v2.1"},
     "choose_lang": {"en": "Choose your language", "ar": "اختار لغة النظام"},
     "btn_next": {"en": "Next", "ar": "التالي"},
     "btn_back": {"en": "Back", "ar": "رجوع"},

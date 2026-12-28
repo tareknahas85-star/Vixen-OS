@@ -4,4 +4,5 @@ Name=Vixen Clipboard History
 Comment=Lightweight clipboard manager (Super + V)
 Exec=xfce4-clipman
 OnlyShowIn=XFCE;
-X-GNOME-Autostart-enabled=true
+Hidden=true
+X-GNOME-Autostart-enabled=false
