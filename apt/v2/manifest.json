@@ -1,32 +1,32 @@
 {
   "channel": "v2",
-  "version": "2.0.0~git202612281918.9788c93",
+  "version": "2.0.0~git202612281920.9788c93",
   "commit": "9788c93",
-  "published_at": "2026-12-28T19:18:57Z",
+  "published_at": "2026-12-28T19:20:39Z",
   "packages": {
     "vixen-ai": {
-      "version": "2.0.0~git202612281918.9788c93",
-      "filename": "vixen-ai_2.0.0~git202612281918.9788c93_all.deb",
-      "sha256": "1c1bcc3cf3cba429b28dddeb2b1c765ca0533e920997bb5bc743663c6039bde4",
-      "size": 113774
+      "version": "2.0.0~git202612281920.9788c93",
+      "filename": "vixen-ai_2.0.0~git202612281920.9788c93_all.deb",
+      "sha256": "9c866aa98f57fd5ce26c4bd277c88c07ee4080e50def9aef383646d12bc77b03",
+      "size": 113770
     },
     "vixen-apps": {
-      "version": "2.0.0~git202612281918.9788c93",
-      "filename": "vixen-apps_2.0.0~git202612281918.9788c93_all.deb",
-      "sha256": "87e675d1ad826b12ef2a09261ae107fbdc4539f15042182b6582fc3702803eae",
-      "size": 66826
+      "version": "2.0.0~git202612281920.9788c93",
+      "filename": "vixen-apps_2.0.0~git202612281920.9788c93_all.deb",
+      "sha256": "83226ce3de5738fa6a0ecb206e684a2494dd78ccbfcdcc7b2085cd0390dbc983",
+      "size": 66814
     },
     "vixen-core": {
-      "version": "2.0.0~git202612281918.9788c93",
-      "filename": "vixen-core_2.0.0~git202612281918.9788c93_all.deb",
-      "sha256": "a27472d4ec3d99a886d6d64c97bf94d248021c63c2a7d7dc5149eadf8b9e371b",
-      "size": 36522
+      "version": "2.0.0~git202612281920.9788c93",
+      "filename": "vixen-core_2.0.0~git202612281920.9788c93_all.deb",
+      "sha256": "78d0baeb7321b7a88869332c1dcb9884c10e8260a40eca8e4df8a991f68400d6",
+      "size": 36514
     },
     "vixen-theme": {
-      "version": "2.0.0~git202612281918.9788c93",
-      "filename": "vixen-theme_2.0.0~git202612281918.9788c93_all.deb",
-      "sha256": "d67629e0451ad20d360eaedcdccdb787fc687b014e756fc185560a85d1c13761",
-      "size": 1077514
+      "version": "2.0.0~git202612281920.9788c93",
+      "filename": "vixen-theme_2.0.0~git202612281920.9788c93_all.deb",
+      "sha256": "34d83fccea15c0824c63760e467889a687c3ee5b1a740af3dfd48e2270a6f91d",
+      "size": 1077498
     }
   }
 }
