@@ -25,12 +25,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS v2.1.0 — Option B Dynamic Island Top Bar, Live Telemetry & Style 1 Spotlight Fox #4" width="90%">
+  <img src="docs/screenshots/06-fox-ai-popup.png" alt="Vixen OS v2.1.2 — Option B Dynamic Island Top Bar, Live Telemetry & Style 1 Spotlight Fox #4" width="90%">
 </p>
 
 ## Screenshots / لقطات شاشة حقيقية
 
-> All screenshots below were captured directly from the live **`vixen-os-2.1.0-full.img.xz`** release running in QEMU — zero mockups.
+> All screenshots below were captured directly from the live **`vixen-os-2.1.2-full.img.xz`** release running in QEMU — zero mockups.
 
 | Live Desktop & Transparent Fox #4 | Native Cyber-Glass Power Menu |
 | :---: | :---: |

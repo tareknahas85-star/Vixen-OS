@@ -72,8 +72,9 @@ jobs:
             fi
             sleep 2
           done
-          sleep 4
+          sleep 12
           su - vixen-setup -c 'DISPLAY=:0 XAUTHORITY=/home/vixen-setup/.Xauthority bash -c "xrandr -s 1280x800 2>/dev/null || true; sleep 2; scrot -o /var/tmp/vixen-shots/05-setup-wizard.png"'
+          cat /run/vixen-drive-guard.json
           ls -lh /var/tmp/vixen-shots/
           sync
           /usr/bin/systemctl poweroff
@@ -178,7 +179,7 @@ jobs:
             pgrep -x xfce4-panel >/dev/null 2>&1 && break
             sleep 1
           done
-          sleep 18
+          sleep 40
           xrandr -s 1280x800 2>/dev/null || true
           # Dismiss duplicate xfce4-clipman autostart warning dialog (fixed in main; panel plugin still runs)
           pkill -x xfce4-clipman 2>/dev/null || true
@@ -198,6 +199,8 @@ jobs:
           pkill -x xfce4-clipman 2>/dev/null || true
           pgrep -a xfce4-panel || true
           sleep 2
+
+          cat /run/vixen-drive-guard.json
 
           # 1. Clean Live Desktop (Option B Dynamic Island + CPU/RAM/SD/NET + transparent Fox #4)
           scrot -o /var/tmp/vixen-shots/01-desktop-fox-ai.png
@@ -276,6 +279,7 @@ jobs:
           fi
           echo "Booting QEMU Pass 2 (XFCE Desktop + Apps)..."
           timeout 330 sudo qemu-system-x86_64 \
+            -machine q35 \
             "${ACCEL[@]}" \
             -m 2048 -smp 2 -display none \
             -device VGA,edid=on,xres=1280,yres=800 \
