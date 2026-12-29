@@ -139,6 +139,19 @@ systemctl is-active --quiet vixen-drive-guard.service
 systemctl is-active --quiet vixen-hw-adapt.service
 echo "  ok    vixen core services active"
 
+# Drive Guard: another disk's error is ignored, the boot drive's error is not.
+GUARD=/run/vixen-drive-guard.json
+ROOT_PART="$(basename "$(findmnt -no SOURCE / | cut -d'[' -f1)")"
+journalctl -u vixen-drive-guard.service -o cat --no-pager | grep "Watching boot drive: ${ROOT_PART%%[0-9]*}"
+echo "<3>Buffer I/O error on dev fd0, logical block 0, async page read" >/dev/kmsg
+sleep 3
+journalctl -k -o cat --no-pager | grep "error.* dev fd0" | tail -n 1
+grep -q '"status": "healthy"' "$GUARD" || { cat "$GUARD"; exit 5; }
+echo "<3>Buffer I/O error on dev ${ROOT_PART}, logical block 1, lost async page write" >/dev/kmsg
+sleep 3
+grep -q '"status": "critical"' "$GUARD" || { cat "$GUARD"; exit 6; }
+echo "  ok    drive-guard ignores other disks and flags $ROOT_PART"
+
 VDISK="$(/usr/local/sbin/vixen-host-guard vixen-disk)"
 echo "  ok    vixen-disk=$VDISK"
 case "$VDISK" in /dev/vd*|/dev/sd*) ;; *) exit 1 ;; esac

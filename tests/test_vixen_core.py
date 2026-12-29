@@ -148,6 +148,61 @@ class TestDriveGuardClassifier(unittest.TestCase):
             self.assertEqual(res["severity"], "healthy", f"Expected healthy for: {line}")
 
 
+class TestDriveGuardBootDrive(unittest.TestCase):
+    """Only errors from the drive Vixen booted from may raise an alert."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.sysfs = tmp.name
+        # vault on the boot stick, foreign LUKS disk, mapping that cannot be traced
+        for path in ("dm-0/slaves/sdb4", "dm-1/slaves/sda2", "dm-2/slaves"):
+            os.makedirs(os.path.join(self.sysfs, *path.split("/")))
+        self.drive = drive_guard.BootDrive("sdb3", self.sysfs)
+
+    def test_boot_drive_errors_alert(self):
+        self.assertEqual(self.drive.disks, {"sdb"})
+        for line in [
+            "Buffer I/O error on dev sdb3, logical block 4412, lost async page write",
+            "blk_update_request: I/O error, dev sdb, sector 1024",
+            "BTRFS error (device sdb3): bdev /dev/sdb3 errs: wr 1",
+            "BTRFS error (device sdb3 state EA): bdev /dev/sdb3 errs: wr 1",
+            "sd 2:0:0:0: [sdb] tag#0 Sense Key : Medium Error [current]",
+            "EXT4-fs error (device dm-0): ext4_find_entry:1455: inode #2",
+        ]:
+            self.assertNotEqual(drive_guard.classify_line(line)["severity"], "healthy", line)
+            self.assertTrue(self.drive.concerns(line), line)
+
+    def test_other_disks_are_ignored(self):
+        for line in [
+            "I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2",
+            "Buffer I/O error on dev fd0, logical block 0, async page read",
+            "Buffer I/O error on dev sda1, logical block 1, async page read",
+            "I/O error, dev nvme0n1, sector 5",
+            "I/O error, dev sr0, sector 5",
+            "EXT4-fs error (device dm-1): ext4_find_entry:1455: inode #2",
+            "sd 0:0:0:0: [sda] tag#0 Sense Key : Medium Error [current]",
+        ]:
+            self.assertFalse(self.drive.concerns(line), line)
+
+    def test_unknown_origin_still_alerts(self):
+        self.assertTrue(self.drive.concerns("BTRFS warning: csum failed root 256 ino 42"))
+        self.assertTrue(self.drive.concerns("EXT4-fs error (device dm-2): inode #2"))
+        self.assertTrue(drive_guard.BootDrive("", self.sysfs).concerns("I/O error, dev fd0, sector 0"))
+
+    def test_usb_resets_match_boot_port_only(self):
+        self.drive.usb_ports = {"2-1", "2-1.4"}
+        self.assertTrue(self.drive.concerns("usb 2-1.4: reset high-speed USB device number 3 using xhci_hcd"))
+        self.assertFalse(self.drive.concerns("usb 1-3: reset high-speed USB device number 5 using xhci_hcd"))
+
+    def test_partition_names(self):
+        for name, disk in {
+            "sdb3": "sdb", "vda3": "vda", "mmcblk0p3": "mmcblk0", "nvme0n1p2": "nvme0n1",
+            "nvme0c0n1": "nvme0n1", "sdb": "sdb", "fd0": "fd0",
+        }.items():
+            self.assertEqual(drive_guard.disk_from_name(name), disk)
+
+
 class TestRepoHygiene(unittest.TestCase):
     def test_tokens_json_valid(self):
         tokens_path = REPO_ROOT / "packages/vixen-theme/usr/share/vixen/theme/tokens.json"

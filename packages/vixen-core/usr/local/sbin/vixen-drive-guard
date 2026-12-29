@@ -4,6 +4,10 @@
 Watches kernel messages for silent USB/SD media write loss and filesystem
 errors, records structured health status in /run/vixen-drive-guard.json, and
 emits rate-limited desktop warnings before silent corruption spreads.
+
+Only the drive Vixen booted from is watched. Errors that name another disk of
+the host computer (internal disk, floppy, card reader...) are ignored. A line
+that names no device, or a device that cannot be traced, still raises an alert.
 """
 from __future__ import annotations
 
@@ -15,10 +19,17 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 DEFAULT_STATUS_FILE = "/run/vixen-drive-guard.json"
 NOTIFY_COOLDOWN_SEC = 60.0
+SYSFS_BLOCK = "/sys/class/block"
+
+RE_USB_PORT = re.compile(r"\busb (\d+-[\d.]+):")
+RE_LOG_DEVICES = (
+    re.compile(r"\bdev(?:ice)?\s+([a-z][\w-]*)"),  # "I/O error, dev sdb" / "(device sdb3)"
+    re.compile(r"\[(sd[a-z]+|sr\d+)\]"),  # "sd 2:0:0:0: [sdb]"
+)
 
 CRITICAL_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("lost_async_page_write", re.compile(r"lost async page write", re.IGNORECASE)),
@@ -33,7 +44,7 @@ CRITICAL_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
 WARNING_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("usb_high_speed_reset", re.compile(r"reset high-speed USB device", re.IGNORECASE)),
     ("usb_reset", re.compile(r"\busb\b.*\breset\b", re.IGNORECASE)),
-    ("medium_error_sense", re.compile(r"sense key:\s*Medium Error", re.IGNORECASE)),
+    ("medium_error_sense", re.compile(r"sense key\s*:\s*Medium Error", re.IGNORECASE)),
 ]
 
 
@@ -47,6 +58,83 @@ def classify_line(line: str) -> Dict[str, Optional[str]]:
         if pat.search(text):
             return {"severity": "warning", "code": code, "line": text}
     return {"severity": "healthy", "code": None, "line": text}
+
+
+def disk_from_name(name: str) -> str:
+    """Strip the partition suffix: sdb3 -> sdb, nvme0n1p2 -> nvme0n1."""
+    name = re.sub(r"^(nvme\d+)c\d+n", r"\1n", name)  # multipath path: nvme0c0n1 -> nvme0n1
+    m = re.match(r"^((?:nvme\d+n|mmcblk|loop)\d+)p\d+$", name) or re.match(r"^((?:[hsv]|xv)d[a-z]+)\d+$", name)
+    return m.group(1) if m else name
+
+
+def find_source(*args: str) -> str:
+    """Return the kernel name of the block device behind a mount ('' if none)."""
+    try:
+        out = subprocess.check_output(
+            ["findmnt", "-n", "-o", "SOURCE", *args], text=True, stderr=subprocess.DEVNULL, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    src = out.strip().split("\n")[0].split("[", 1)[0]
+    return os.path.basename(os.path.realpath(src)) if src.startswith("/dev/") else ""
+
+
+def base_disks(name: str, sysfs: str = SYSFS_BLOCK, depth: int = 0) -> Set[str]:
+    """Return the physical disks behind a block device; empty if untraceable."""
+    if depth > 8:
+        return set()
+    node = os.path.join(sysfs, name)
+    if os.path.exists(os.path.join(node, "partition")):
+        # Partition nodes live inside the directory of their parent disk.
+        return base_disks(os.path.basename(os.path.dirname(os.path.realpath(node))), sysfs, depth + 1)
+    try:
+        slaves = os.listdir(os.path.join(node, "slaves"))
+    except OSError:
+        slaves = []
+    if slaves:
+        found = [base_disks(s, sysfs, depth + 1) for s in slaves]
+        return set().union(*found) if all(found) else set()
+    if name.startswith("loop"):
+        try:
+            with open(os.path.join(node, "loop", "backing_file"), encoding="utf-8") as fh:
+                source = find_source("-T", fh.read().strip())
+        except OSError:
+            source = ""
+        return base_disks(source, sysfs, depth + 1) if source else set()
+    if name.startswith(("dm-", "md")):
+        return set()
+    return {disk_from_name(name)}
+
+
+class BootDrive:
+    """The drive Vixen runs from: its disk names and the USB ports it hangs off."""
+
+    def __init__(self, root_device: Optional[str] = None, sysfs: str = SYSFS_BLOCK) -> None:
+        self.sysfs = sysfs
+        root = find_source("/") if root_device is None else root_device
+        # Resolved once, so errors still match after the stick drops off the bus.
+        self.disks = base_disks(root, sysfs) if root else set()
+        self.usb_ports: Set[str] = set()
+        for disk in self.disks:
+            for part in os.path.realpath(os.path.join(sysfs, disk)).split(os.sep):
+                if re.match(r"^\d+-[\d.]+$", part):
+                    self.usb_ports.add(part)
+
+    def concerns(self, line: str) -> bool:
+        """False only when the line clearly belongs to another device."""
+        if not self.disks:
+            return True
+        port = RE_USB_PORT.search(line)
+        if port:
+            return port.group(1) in self.usb_ports
+        names = [n for pat in RE_LOG_DEVICES for n in pat.findall(line)]
+        if not names:
+            return True
+        for name in names:
+            disks = base_disks(name, self.sysfs)
+            if not disks or disks & self.disks:
+                return True
+        return False
 
 
 def write_status_atomic(path: str, data: Dict[str, object]) -> None:
@@ -106,6 +194,8 @@ def watch(status_file: str) -> int:
     }
     write_status_atomic(status_file, state)
     last_notify_ts = 0.0
+    drive = BootDrive()
+    print(f"Watching boot drive: {', '.join(sorted(drive.disks)) or 'unknown (all disks)'}", flush=True)
 
     proc = open_kernel_stream()
     assert proc.stdout is not None
@@ -113,7 +203,7 @@ def watch(status_file: str) -> int:
         for raw_line in proc.stdout:
             result = classify_line(raw_line)
             sev = result["severity"]
-            if sev == "healthy":
+            if sev == "healthy" or not drive.concerns(raw_line):
                 continue
 
             now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

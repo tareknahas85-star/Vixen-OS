@@ -110,7 +110,7 @@ All tokens, API keys, and portable AI memory live **strictly inside the encrypte
 ## 5. Flagship Portable Features
 
 - **Hardware Doctor:** Because a portable drive meets new hardware every boot, scans `lspci`, `lsusb`, `dmesg`, audio, Wi-Fi, and display DPI, then proposes and applies targeted fixes with an automatic snapshot.
-- **Vixen Drive Guard:** Lightweight background watcher monitoring kernel logs for `I/O error` and `lost async page write`, alerting the user immediately before silent media corruption spreads.
+- **Vixen Drive Guard:** Lightweight background watcher monitoring kernel logs for `I/O error` and `lost async page write` on the drive Vixen booted from (other host disks are ignored), alerting the user immediately before silent media corruption spreads.
 - **Rescue Mode:** Boot Vixen on an unbootable PC and let Gemini diagnose the internal drive **read-only by default** (writes blocked unless explicitly unlocked).
 - **Vixen Vault:** One-click unlock/lock for `p4` LUKS2 encrypted storage, auto-locking on screen lock.
 - **Auto Hardware Adapt:** Adjusts display scaling/DPI, touchpad tap-to-click, and default audio sink automatically on every new host machine.
