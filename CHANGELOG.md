@@ -4,6 +4,17 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.1.3] — 2026-12-29
+
+### شو الجديد بالنسخة v2.1.3 (بالشامي)
+- **ما عاد في إنذار كاذب عن الفلاشة:** كان النظام يكتب `Drive CRITICAL!` إذا أي قرص بالكمبيوتر فيه خطأ. هلأ بيراقب بس الفلاشة اللي عم يشتغل منها، ومعها الخزنة المشفّرة.
+
+### Fixed (English)
+- **False `Drive CRITICAL!` alarm**: `vixen-drive-guard` now reacts only to errors from the drive Vixen booted from, including its partitions and the encrypted vault. Errors from the computer's other disks and USB devices are ignored. If a device can't be traced, it still alerts.
+- **Missed bad-sector warning**: the guard now recognises the kernel's actual `Sense Key : Medium Error` wording.
+
+---
+
 ## [2.1.2] — 2026-12-29
 
 ### شو الجديد بالنسخة v2.1.2 (بالشامي)
