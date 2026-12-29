@@ -4,6 +4,16 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.1.2] — 2026-12-29
+
+### شو الجديد بالنسخة v2.1.2 (بالشامي)
+- **أيقونة جديدة** للنظام وزر القائمة والمساعد. شخصية الثعلب اللي بتحكي معك ما تغيّرت.
+
+### Changed (English)
+- **New TaNa Lab icon** for the system, the app menu button and the assistant. The talking fox character is unchanged.
+
+---
+
 ## [2.1.1] — 2026-12-28
 
 Hotfix release fixing the duplicate clipboard manager login popup, forcing Celsius (`°C`) weather in the Dynamic Island, updating the Setup Wizard heading, and protecting `gh-pages` update channels against branch-run downgrades.

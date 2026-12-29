@@ -10,7 +10,7 @@
 </p>
 <!-- TANA-LAB-BRAND-V2-END -->
 
-<h1 align="center">Vixen OS v2.1.1</h1>
+<h1 align="center">Vixen OS v2.1.2</h1>
 
 <p align="center">
   <b>AI-Native Portable Debian 13 on a USB Stick — Interactive Fox #4 Companion, Full Gemini Control & Instant Btrfs Rollback</b><br>

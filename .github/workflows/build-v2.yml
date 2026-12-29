@@ -68,7 +68,7 @@ jobs:
             VER="${GITHUB_REF_NAME#v}"
             CHAN="stable"
           else
-            VER="2.1.1~git$(date -u +%Y%m%d%H%M).${GITHUB_SHA::7}"
+            VER="2.1.2~git$(date -u +%Y%m%d%H%M).${GITHUB_SHA::7}"
             CHAN="v2"
           fi
           echo "deb_version=${VER}" >> "$GITHUB_OUTPUT"
@@ -369,6 +369,7 @@ jobs:
           3. Click **Start Install** — it health-checks the drive, downloads & verifies the image, streams \`.img.xz\` directly onto the stick with byte-for-byte read-back verification, and prints **Done!**.
 
           ## What's New in Vixen OS ${TAG}
+          - **New TaNa Lab icon** for the system, the app menu button and the assistant (أيقونة جديدة للنظام والقائمة والمساعد)
           - **Fixed duplicate clipboard manager popup** (\`vixen-clipman.desktop\` disabled; \`vixen-theme-apply\` \`v2.1.5\` syncs cleanly on in-OS upgrades)
           - **Celsius (\`°C\`) weather** enforced in the Option B Dynamic Island (\`wttr.in/?m&format=%t+%c\`) with automatic invalidation of legacy Fahrenheit cache entries
           - **Updated Setup Wizard heading** (\`v2.0\` → \`v2.1\`) & **monotonic \`gh-pages\` update guard**
