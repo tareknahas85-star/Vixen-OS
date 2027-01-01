@@ -27,6 +27,17 @@ case "$1" in
         ln -sf "/etc/systemd/system/$svc" "/etc/systemd/system/multi-user.target.wants/$svc"
       fi
     done
+
+    # Ensure classic snap symlink exists and Snap/AppArmor units are enabled.
+    [ -e /snap ] || ln -s /var/lib/snapd/snap /snap
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl enable apparmor.service snapd.socket snapd.service snapd.apparmor.service >/dev/null 2>&1 || true
+    fi
+
+    # Register Flathub remote best-effort (safe offline; retries on first online install).
+    if command -v flatpak >/dev/null 2>&1; then
+      flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+    fi
     ;;
 esac
 

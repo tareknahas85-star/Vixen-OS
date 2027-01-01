@@ -26,6 +26,18 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 CSS_PATH = "/usr/share/vixen/theme/vixen.css"
 LOGO_ASSET = "/usr/share/vixen/assets/vixen-logo.png"
 
+POPULAR_APPS: list[dict[str, str]] = [
+    {"id": "chrome", "name": "Google Chrome", "icon": "🌐", "type": "launcher", "target": "chrome"},
+    {"id": "protonvpn", "name": "Proton VPN", "icon": "🛡", "type": "launcher", "target": "protonvpn"},
+    {"id": "telegram", "name": "Telegram", "icon": "✈", "type": "flatpak", "target": "org.telegram.desktop"},
+    {"id": "vlc", "name": "VLC", "icon": "🎬", "type": "flatpak", "target": "org.videolan.VLC"},
+    {"id": "vscode", "name": "VS Code", "icon": "💻", "type": "snap_classic", "target": "code"},
+    {"id": "obs", "name": "OBS Studio", "icon": "🎥", "type": "flatpak", "target": "com.obsproject.Studio"},
+    {"id": "gimp", "name": "GIMP", "icon": "🎨", "type": "flatpak", "target": "org.gimp.GIMP"},
+    {"id": "libreoffice", "name": "LibreOffice", "icon": "📄", "type": "flatpak", "target": "org.libreoffice.LibreOffice"},
+    {"id": "discord", "name": "Discord", "icon": "🎧", "type": "flatpak", "target": "com.discordapp.Discord"},
+]
+
 
 def load_css() -> None:
     if os.path.exists(CSS_PATH):
@@ -203,7 +215,7 @@ class ControlCenter(Gtk.Window):
 
         fox_btn = Gtk.Button(label="إظهار الثعلب التفاعلي" if is_rtl(self.lang) else "Show Fox Companion")
         fox_btn.get_style_context().add_class("vixen-btn-cyan")
-        fox_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion"], start_new_session=True))
+        fox_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion", "--show"], start_new_session=True))
 
         avatar_btn = Gtk.Button(label="🦊 تغيير صورة الملف الشخصي" if is_rtl(self.lang) else "🦊 Change Profile Avatar")
         avatar_btn.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-avatar-picker"], start_new_session=True))
@@ -355,9 +367,97 @@ class ControlCenter(Gtk.Window):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
         audit_tv = Gtk.TextView(editable=False)
+        audit_tv.set_size_request(-1, 110)
         audit_tv.get_buffer().set_text(run_text(["/usr/local/bin/vixen-ai-ctl", "audit", "--tail", "15"]))
-        box.pack_start(audit_tv, True, True, 0)
-        return box
+        box.pack_start(audit_tv, False, False, 0)
+
+        # Interactive Fox #4 Companion Settings Card
+        fox_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fox_card.get_style_context().add_class("vixen-stat-card")
+        f_title = Gtk.Label(
+            label="🦊 إعدادات الثعلب التفاعلي (Fox #4)" if ar else "🦊 Interactive Fox #4 Settings",
+            xalign=1.0 if ar else 0.0,
+        )
+        f_title.get_style_context().add_class("vixen-heading")
+        fox_card.pack_start(f_title, False, False, 0)
+
+        fox_status = Gtk.Label(label="", xalign=1.0 if ar else 0.0)
+        fox_status.get_style_context().add_class("vixen-caption")
+        fox_cfg_path = Path.home() / ".config" / "vixen-fox-settings.json"
+
+        def update_fox_cfg(**updates: str) -> None:
+            cur = {"size": "medium", "fullscreen_behavior": "hide"}
+            try:
+                if fox_cfg_path.is_file():
+                    cur.update(json.loads(fox_cfg_path.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+            cur.update(updates)
+            try:
+                fox_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                fox_cfg_path.write_text(json.dumps(cur, indent=2) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+            subprocess.Popen(["/usr/local/bin/vixen-companion", "--reload-settings"], start_new_session=True)
+            fox_status.set_text(
+                f"✓ تم تحديث إعدادات الثعلب ({cur['size']} / {cur['fullscreen_behavior']})"
+                if ar
+                else f"✓ Fox settings updated ({cur['size']} / {cur['fullscreen_behavior']})"
+            )
+
+        f_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_fshow = Gtk.Button(label="إظهار الآن" if ar else "Show Now")
+        b_fshow.get_style_context().add_class("vixen-btn-cyan")
+        b_fshow.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion", "--show"], start_new_session=True))
+        b_freset = Gtk.Button(label="إعادة ضبط الموقع" if ar else "Reset Position")
+        b_freset.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-companion", "--reset-pos"], start_new_session=True))
+        b_frestart = Gtk.Button(label="إعادة تشغيل الثعلب" if ar else "Restart Fox")
+
+        def on_restart_fox(*_args) -> None:
+            subprocess.Popen(
+                [
+                    "sh",
+                    "-c",
+                    "systemctl --user restart vixen-companion.service 2>/dev/null || "
+                    "(pkill -f '/usr/local/bin/vixen-companion' 2>/dev/null; sleep 0.3; /usr/local/bin/vixen-companion --ensure)",
+                ],
+                start_new_session=True,
+            )
+            fox_status.set_text("↻ عم نعيد تشغيل الثعلب..." if ar else "↻ Restarting Fox companion...")
+
+        b_frestart.connect("clicked", on_restart_fox)
+        for btn in (b_fshow, b_freset, b_frestart):
+            f_actions.pack_start(btn, False, False, 0)
+        fox_card.pack_start(f_actions, False, False, 0)
+
+        f_size_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        f_size_row.pack_start(Gtk.Label(label="الحجم:" if ar else "Size:"), False, False, 4)
+        for sid, slbl in (("small", "صغير" if ar else "Small"), ("medium", "وسط" if ar else "Medium"), ("large", "كبير" if ar else "Large")):
+            sb = Gtk.Button(label=slbl)
+            sb.connect("clicked", lambda _b, v=sid: update_fox_cfg(size=v))
+            f_size_row.pack_start(sb, False, False, 0)
+        fox_card.pack_start(f_size_row, False, False, 0)
+
+        f_fs_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        f_fs_row.pack_start(Gtk.Label(label="بالفول سكرين:" if ar else "Fullscreen:"), False, False, 4)
+        for fid, flbl in (
+            ("hide", "إخفاء" if ar else "Hide"),
+            ("transparent", "شفاف" if ar else "Transparent"),
+            ("always", "دائماً ظاهر" if ar else "Always Show"),
+        ):
+            fb = Gtk.Button(label=flbl)
+            fb.connect("clicked", lambda _b, v=fid: update_fox_cfg(fullscreen_behavior=v))
+            f_fs_row.pack_start(fb, False, False, 0)
+        fox_card.pack_start(f_fs_row, False, False, 0)
+        fox_card.pack_start(fox_status, False, False, 0)
+        box.pack_start(fox_card, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(box)
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        wrap.pack_start(scroll, True, True, 0)
+        return wrap
 
     def _page_vault(self) -> Gtk.Box:
         box = self._card("nav_vault")
@@ -405,22 +505,67 @@ class ControlCenter(Gtk.Window):
         ar = is_rtl(self.lang)
         box = self._card("nav_store")
 
-        # Snap Store Search & Install card
-        snap_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        snap_card.get_style_context().add_class("vixen-stat-card")
+        def launch_in_terminal(title: str, cmd: str) -> None:
+            subprocess.Popen(
+                ["xfce4-terminal", "-T", title, "-e", f"bash -c {shlex.quote(cmd)}"],
+                start_new_session=True,
+            )
+
+        def install_popular(app: dict[str, str]) -> None:
+            atype = app["type"]
+            target = app["target"]
+            if atype == "launcher":
+                subprocess.Popen(["/usr/local/bin/vixen-launch-app", target], start_new_session=True)
+            elif atype == "flatpak":
+                cmd = (
+                    f"pkexec bash -c {shlex.quote('flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install -y flathub ' + shlex.quote(target))}; "
+                    "read -r -p 'Press Enter to close'"
+                )
+                launch_in_terminal(f"Install {app['name']}", cmd)
+            elif atype == "snap_classic":
+                inner = f"[ -e /snap ] || ln -s /var/lib/snapd/snap /snap; snap install --classic {shlex.quote(target)}"
+                cmd = f"pkexec bash -c {shlex.quote(inner)}; read -r -p 'Press Enter to close'"
+                launch_in_terminal(f"Install {app['name']}", cmd)
+
+        # 1. Popular Apps 1-Click Grid
+        pop_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        pop_card.get_style_context().add_class("vixen-stat-card")
+        p_title = Gtk.Label(
+            label="⭐ تطبيقات شهيرة بضغطة زر" if ar else "⭐ Popular Apps (1-Click)",
+            xalign=1.0 if ar else 0.0,
+        )
+        p_title.get_style_context().add_class("vixen-heading")
+        pop_card.pack_start(p_title, False, False, 0)
+
+        p_grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        for idx, app in enumerate(POPULAR_APPS):
+            btn = Gtk.Button(label=f"{app['icon']} {app['name']}")
+            btn.connect("clicked", lambda _b, a=app: install_popular(a))
+            p_grid.attach(btn, idx % 3, idx // 3, 1, 1)
+        pop_card.pack_start(p_grid, False, False, 0)
+        box.pack_start(pop_card, False, False, 0)
+
+        # 2. Unified App Store Search & Install (Flatpak / Flathub + Snap Store)
+        store_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        store_card.get_style_context().add_class("vixen-stat-card")
         s_title = Gtk.Label(
-            label="🛍 متجر Snap (Snap Store)" if ar else "🛍 Snap Store",
+            label="🛍 متجر Flatpak + Snap الموحّد" if ar else "🛍 Unified Flatpak & Snap Store",
             xalign=1.0 if ar else 0.0,
         )
         s_title.get_style_context().add_class("vixen-heading")
-        snap_card.pack_start(s_title, False, False, 0)
+        store_card.pack_start(s_title, False, False, 0)
 
         s_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        src_combo = Gtk.ComboBoxText()
+        src_combo.append("flatpak", "Flatpak (Flathub)" if not ar else "Flatpak (موصى به)")
+        src_combo.append("snap", "Snap Store")
+        src_combo.set_active_id("flatpak")
+
         s_entry = Gtk.Entry()
         s_entry.set_placeholder_text(
-            "ابحث أو اكتب اسم برنامج (مثال: code, telegram-desktop, vlc)"
+            "ابحث أو اكتب اسم برنامج (مثال: telegram, vlc, code)"
             if ar
-            else "Search or type snap package (e.g. code, telegram-desktop, vlc)"
+            else "Search or type app name (e.g. telegram, vlc, code)"
         )
         b_search = Gtk.Button(label="🔍 بحث" if ar else "🔍 Search")
         b_search.get_style_context().add_class("vixen-btn-cyan")
@@ -429,59 +574,88 @@ class ControlCenter(Gtk.Window):
         b_open_store = Gtk.Button(label="🛍 فتح Snap Store" if ar else "🛍 Open Snap Store")
 
         s_out = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        s_out.set_size_request(-1, 86)
+        s_out.set_size_request(-1, 90)
         s_scroll = Gtk.ScrolledWindow()
         s_scroll.add(s_out)
 
-        def on_snap_find(*_args) -> None:
+        def on_store_find(*_args) -> None:
             q = s_entry.get_text().strip()
             if not q:
                 return
+            src = src_combo.get_active_id() or "flatpak"
             b_search.set_sensitive(False)
-            s_out.get_buffer().set_text("عم نبحث في Snap Store..." if ar else "Searching Snap Store...")
+            s_out.get_buffer().set_text(
+                f"عم نبحث في {src}..." if ar else f"Searching {src}..."
+            )
 
             def worker() -> None:
                 try:
+                    env = os.environ.copy()
+                    if "/snap/bin" not in env.get("PATH", ""):
+                        env["PATH"] = f"{env.get('PATH', '')}:/snap/bin"
+                    cmd = ["flatpak", "search", q] if src == "flatpak" else ["snap", "find", q]
                     res = subprocess.run(
-                        ["snap", "find", q],
+                        cmd,
+                        env=env,
                         capture_output=True,
                         text=True,
-                        timeout=20,
+                        timeout=25,
                         check=False,
                     )
-                    lines = (res.stdout or res.stderr or "No results.").splitlines()[:8]
+                    lines = (res.stdout or res.stderr or "No results.").splitlines()[:10]
                     txt = "\n".join(lines)
                 except Exception as exc:
-                    txt = f"Snap error: {exc}"
+                    txt = f"{src} error: {exc}"
                 GLib.idle_add(lambda: (s_out.get_buffer().set_text(txt), b_search.set_sensitive(True)))
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def on_snap_install(*_args) -> None:
-            pkg = s_entry.get_text().strip().split()[0] if s_entry.get_text().strip() else ""
-            if not pkg:
+        def on_store_install(*_args) -> None:
+            raw = s_entry.get_text().strip()
+            if not raw:
                 return
-            inner = f"snap install {shlex.quote(pkg)}; read -r -p Done"
-            subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+            pkg = raw.split()[0]
+            src = src_combo.get_active_id() or "flatpak"
+            if src == "flatpak":
+                inner = (
+                    "flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo "
+                    f"&& flatpak install -y flathub {shlex.quote(pkg)}"
+                )
+            else:
+                inner = (
+                    "[ -e /snap ] || ln -s /var/lib/snapd/snap /snap; "
+                    f"snap install {shlex.quote(pkg)} || snap install --classic {shlex.quote(pkg)}"
+                )
+            launch_in_terminal(f"Install {pkg}", f"pkexec bash -c {shlex.quote(inner)}; read -r -p 'Press Enter to close'")
 
         def on_open_snap_store(*_args) -> None:
-            if subprocess.call(["which", "snap-store"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-                subprocess.Popen(["snap-store"], start_new_session=True)
+            # NEVER run GUI snap-store inside pkexec (root cannot attach to user X11/D-Bus).
+            env = os.environ.copy()
+            if "/snap/bin" not in env.get("PATH", ""):
+                env["PATH"] = f"{env.get('PATH', '')}:/snap/bin"
+            snap_store_bin = "/snap/bin/snap-store"
+            if os.path.isfile(snap_store_bin) and os.access(snap_store_bin, os.X_OK):
+                subprocess.Popen([snap_store_bin], env=env, start_new_session=True)
             else:
-                inner = "snap install snap-store && snap-store"
-                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+                cmd = (
+                    "pkexec bash -c '[ -e /snap ] || ln -s /var/lib/snapd/snap /snap; snap install snap-store'; "
+                    "PATH=\"$PATH:/snap/bin\" nohup /snap/bin/snap-store >/dev/null 2>&1 & "
+                    "sleep 2"
+                )
+                launch_in_terminal("Snap Store", cmd)
 
-        s_entry.connect("activate", on_snap_find)
-        b_search.connect("clicked", on_snap_find)
-        b_install.connect("clicked", on_snap_install)
+        s_entry.connect("activate", on_store_find)
+        b_search.connect("clicked", on_store_find)
+        b_install.connect("clicked", on_store_install)
         b_open_store.connect("clicked", on_open_snap_store)
+        s_row.pack_start(src_combo, False, False, 0)
         s_row.pack_start(s_entry, True, True, 0)
         s_row.pack_start(b_search, False, False, 0)
         s_row.pack_start(b_install, False, False, 0)
-        snap_card.pack_start(s_row, False, False, 0)
-        snap_card.pack_start(s_scroll, False, False, 0)
-        snap_card.pack_start(b_open_store, False, False, 0)
-        box.pack_start(snap_card, False, False, 0)
+        store_card.pack_start(s_row, False, False, 0)
+        store_card.pack_start(s_scroll, False, False, 0)
+        store_card.pack_start(b_open_store, False, False, 0)
+        box.pack_start(store_card, False, False, 0)
 
         checks: dict[str, Gtk.CheckButton] = {}
         installed_out = run_text(["dpkg-query", "-W", "-f=${Package}\n"])
@@ -508,13 +682,19 @@ class ControlCenter(Gtk.Window):
                 cmds.append(f"apt-get remove -y {' '.join(rem_pkgs)}")
             if cmds:
                 inner = "; ".join(cmds) + "; read -r -p Done"
-                subprocess.Popen(["xfce4-terminal", "-e", f"pkexec bash -c {shlex.quote(inner)}"])
+                launch_in_terminal("Vixen Kits", f"pkexec bash -c {shlex.quote(inner)}")
 
         b_apply = Gtk.Button(label=tr("btn_apply", self.lang))
         b_apply.get_style_context().add_class("vixen-btn-primary")
         b_apply.connect("clicked", on_apply)
-        box.pack_end(b_apply, False, False, 0)
-        return box
+        box.pack_start(b_apply, False, False, 6)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(box)
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        wrap.pack_start(scroll, True, True, 0)
+        return wrap
 
     def _page_display(self) -> Gtk.Box:
         ar = is_rtl(self.lang)
@@ -605,12 +785,56 @@ class ControlCenter(Gtk.Window):
         lang_card.pack_start(lang_row, False, False, 0)
         box.pack_start(lang_card, False, False, 0)
 
+        # 4. Bottom Dock & Fullscreen Behavior (3 modes)
+        dock_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        dock_card.get_style_context().add_class("vixen-stat-card")
+        dock_lbl = Gtk.Label(
+            label="سلوك الشريط السفلي (Dock & Fullscreen)" if ar else "Bottom Dock & Fullscreen Mode",
+            xalign=1.0 if ar else 0.0,
+        )
+        dock_lbl.get_style_context().add_class("vixen-heading")
+        dock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+
+        def set_dock_mode(mode: str, lbl_txt: str) -> None:
+            subprocess.Popen(["/usr/local/bin/vixen-dock-mode", mode], start_new_session=True)
+            status_lbl.set_text(
+                f"✓ تم ضبط وضع الشريط السفلي: {lbl_txt}" if ar else f"✓ Bottom dock mode set to: {lbl_txt}"
+            )
+
+        for mode_id, mode_lbl in (
+            ("normal", "دائماً ظاهر" if ar else "Always Visible"),
+            ("autohide", "إخفاء ذكي بالفول سكرين" if ar else "Smart Auto-Hide"),
+            ("translucent", "شفاف زجاجي فوق النافذة" if ar else "Translucent Glass"),
+        ):
+            mb = Gtk.Button(label=mode_lbl)
+            if mode_id == "translucent":
+                mb.get_style_context().add_class("vixen-btn-cyan")
+            mb.connect("clicked", lambda _b, m=mode_id, l=mode_lbl: set_dock_mode(m, l))
+            dock_row.pack_start(mb, False, False, 0)
+        dock_card.pack_start(dock_lbl, False, False, 0)
+        dock_card.pack_start(dock_row, False, False, 0)
+        box.pack_start(dock_card, False, False, 0)
+
+        # 5. Night Light Toggle
+        b_night = Gtk.Button(label="🌙 تشغيل/إطفاء الوضع الليلي (Night Light)" if ar else "🌙 Toggle Night Light")
+        b_night.connect(
+            "clicked",
+            lambda *_: subprocess.Popen(["/usr/local/bin/vixen-quick-controls", "--toggle-night-light"], start_new_session=True),
+        )
+        box.pack_start(b_night, False, False, 0)
+
         b_reapply = Gtk.Button(label="إعادة تطبيق ثيم Vixen و DPI" if ar else "Re-apply Vixen Theme & DPI")
         b_reapply.get_style_context().add_class("vixen-btn-primary")
         b_reapply.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/vixen-theme-apply", "--force"]))
         box.pack_start(b_reapply, False, False, 0)
         box.pack_start(status_lbl, False, False, 0)
-        return box
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(box)
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        wrap.pack_start(scroll, True, True, 0)
+        return wrap
 
 
 def main() -> int:

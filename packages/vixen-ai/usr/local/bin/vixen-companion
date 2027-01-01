@@ -30,11 +30,46 @@ CSS_PATH = "/usr/share/vixen/theme/vixen.css"
 EXEC_SOCKET_PATH = "/run/vixen-execd.sock"
 DRIVE_GUARD_JSON = Path("/run/vixen-drive-guard.json")
 POS_FILE = Path.home() / ".config" / "vixen-companion.json"
+FOX_SETTINGS_FILE = Path.home() / ".config" / "vixen-fox-settings.json"
+FOX_SIZES = {"small": 80, "medium": 104, "large": 132}
+FOX_FS_BEHAVIORS = ("hide", "transparent", "always")
 CANVAS_W = 168
 CANVAS_H = 168
 FOX_SIZE = 104
 POPUP_W = 432
 POPUP_H = 446
+
+
+def load_fox_settings(path: Path | None = None) -> dict[str, str]:
+    target = path or FOX_SETTINGS_FILE
+    defaults = {"size": "medium", "fullscreen_behavior": "hide"}
+    try:
+        if target.is_file():
+            data = json.loads(target.read_text(encoding="utf-8"))
+            sz = str(data.get("size", "medium")).strip().lower()
+            fb = str(data.get("fullscreen_behavior", "hide")).strip().lower()
+            if sz in FOX_SIZES:
+                defaults["size"] = sz
+            if fb in FOX_FS_BEHAVIORS:
+                defaults["fullscreen_behavior"] = fb
+    except Exception:
+        pass
+    return defaults
+
+
+def save_fox_settings(cfg: dict[str, str], path: Path | None = None) -> dict[str, str]:
+    target = path or FOX_SETTINGS_FILE
+    clean = {
+        "size": cfg.get("size", "medium") if cfg.get("size") in FOX_SIZES else "medium",
+        "fullscreen_behavior": (
+            cfg.get("fullscreen_behavior", "hide")
+            if cfg.get("fullscreen_behavior") in FOX_FS_BEHAVIORS
+            else "hide"
+        ),
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(clean, indent=2) + "\n", encoding="utf-8")
+    return clean
 
 
 def runtime_dir_path() -> Path:
@@ -153,9 +188,14 @@ def _send_control_command(payload: dict) -> bool:
             sock.settimeout(1.5)
             sock.connect(str(sock_path))
             sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
-            _ = sock.recv(256)
-        return True
+            resp = sock.recv(256)
+        return bool(resp)
     except OSError:
+        # Remove stale socket left behind by an unclean exit so a new instance spawns cleanly
+        try:
+            sock_path.unlink()
+        except OSError:
+            pass
         return False
 
 
@@ -317,11 +357,26 @@ def _has_gemini_auth() -> bool:
 def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Vixen OS Fox #4 Interactive Desktop Companion")
     parser.add_argument("--toggle", action="store_true", help="Toggle the inline Fox #4 popup card")
+    parser.add_argument("--show", action="store_true", help="Ensure Fox #4 is visible on screen")
+    parser.add_argument("--reset-pos", action="store_true", help="Reset Fox #4 position to default corner")
+    parser.add_argument("--ensure", action="store_true", help="Ensure companion daemon is running and visible")
+    parser.add_argument("--daemon", action="store_true", help="Run as managed systemd --user service")
+    parser.add_argument("--reload-settings", action="store_true", help="Reload fox size and fullscreen behavior")
     parser.add_argument("--with-screen", action="store_true", help="Include screenshot analysis")
     parser.add_argument("--hardware-doctor", action="store_true", help="Run hardware report immediately")
     parser.add_argument("--file", default=None, help="File dropped onto Fox companion")
     parser.add_argument("--prompt", default=None, help="Initial prompt to execute")
     return parser.parse_args(argv)
+
+
+def _log_companion_error(msg: str) -> None:
+    try:
+        log_path = Path.home() / ".cache" / "vixen-companion.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -335,9 +390,34 @@ def main(argv: list[str] | None = None) -> int:
     }
     has_action = ns.toggle or ns.with_screen or ns.hardware_doctor or ns.file or ns.prompt
 
-    # Forward to existing companion instance if already running
-    if _send_control_command(cmd_payload if has_action else {"action": "ping"}):
-        return 0
+    if ns.reload_settings:
+        if _send_control_command({"action": "reload_settings"}):
+            return 0
+    elif ns.reset_pos:
+        if _send_control_command({"action": "reset_pos"}):
+            return 0
+    elif ns.show:
+        if _send_control_command({"action": "show"}):
+            return 0
+    elif ns.ensure:
+        if _send_control_command({"action": "show"}):
+            return 0
+        if not ns.daemon and shutil.which("systemctl"):
+            rc = subprocess.run(
+                ["systemctl", "--user", "start", "vixen-companion.service"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode
+            if rc == 0:
+                for _i in range(10):
+                    time.sleep(0.2)
+                    if _send_control_command({"action": "show"}):
+                        return 0
+    else:
+        # Forward to existing companion instance if already running
+        if _send_control_command(cmd_payload if has_action else {"action": "show"}):
+            return 0
 
     import cairo  # noqa: PLC0415
     import gi  # noqa: PLC0415
@@ -1214,15 +1294,11 @@ def main(argv: list[str] | None = None) -> int:
             self.hidden_for_fs = False
             self.last_fs_check = 0.0
             self.last_state_check = 0.0
+            self.fox_cfg = load_fox_settings()
+            self.fox_size = FOX_SIZES.get(self.fox_cfg["size"], FOX_SIZE)
 
             self.pixbuf = None
-            if os.path.exists(FOX_ASSET):
-                try:
-                    self.pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                        FOX_ASSET, FOX_SIZE, FOX_SIZE, True
-                    )
-                except Exception:
-                    self.pixbuf = None
+            self._load_fox_pixbuf()
 
             self.area = Gtk.DrawingArea()
             self.area.set_size_request(CANVAS_W, CANVAS_H)
@@ -1281,6 +1357,53 @@ def main(argv: list[str] | None = None) -> int:
             self._apply_rgba_visual(screen)
             self.area.queue_draw()
 
+        def _load_fox_pixbuf(self) -> None:
+            if os.path.exists(FOX_ASSET):
+                try:
+                    self.pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        FOX_ASSET, self.fox_size, self.fox_size, True
+                    )
+                except Exception:
+                    self.pixbuf = None
+
+        def _clamp_to_screen(self) -> None:
+            screen = self.get_screen()
+            sw = max(CANVAS_W + 40, screen.get_width())
+            sh = max(CANVAS_H + 80, screen.get_height())
+            x, y = self.get_position()
+            nx = max(0, min(int(x), sw - CANVAS_W))
+            ny = max(34, min(int(y), sh - CANVAS_H))
+            if nx != x or ny != y:
+                self.move(nx, ny)
+
+        def ensure_visible(self) -> None:
+            self.hidden_for_fs = False
+            self._clamp_to_screen()
+            self.set_opacity(1.0)
+            self.show_all()
+            self.present()
+            self.area.queue_draw()
+
+        def reset_position(self) -> None:
+            screen = self.get_screen()
+            sw = screen.get_width()
+            sh = screen.get_height()
+            default_x = max(20, sw - CANVAS_W - 24)
+            default_y = max(44, sh - CANVAS_H - 64)
+            self.move(default_x, default_y)
+            self._save_position()
+            self.ensure_visible()
+
+        def reload_settings(self) -> None:
+            self.fox_cfg = load_fox_settings()
+            self.fox_size = FOX_SIZES.get(self.fox_cfg["size"], FOX_SIZE)
+            self._load_fox_pixbuf()
+            if self.fox_cfg["fullscreen_behavior"] == "always":
+                self.ensure_visible()
+            else:
+                self.set_opacity(1.0)
+            self.area.queue_draw()
+
         def _start_control_server(self) -> None:
             sock_path = control_socket_path()
 
@@ -1302,15 +1425,24 @@ def main(argv: list[str] | None = None) -> int:
                             try:
                                 raw = conn.recv(8192).decode("utf-8").strip()
                                 req = json.loads(raw) if raw else {}
-                                if req.get("action") == "toggle":
-                                    GLib.idle_add(
-                                        lambda r=req: self.popup.toggle_popup(
+                                action = req.get("action", "show")
+                                if action == "toggle":
+                                    def do_toggle(r=req):
+                                        self.ensure_visible()
+                                        self.popup.toggle_popup(
                                             with_screen=bool(r.get("with_screen")),
                                             hardware_doctor=bool(r.get("hardware_doctor")),
                                             file_path=r.get("file"),
                                             initial_prompt=r.get("prompt"),
                                         )
-                                    )
+                                    GLib.idle_add(do_toggle)
+                                elif action == "reset_pos":
+                                    GLib.idle_add(self.reset_position)
+                                elif action == "reload_settings":
+                                    GLib.idle_add(self.reload_settings)
+                                else:
+                                    # "ping" and "show" both guarantee Fox #4 is visible on screen
+                                    GLib.idle_add(self.ensure_visible)
                                 conn.sendall(b'{"ok":true}\n')
                             except Exception:
                                 try:
@@ -1361,14 +1493,27 @@ def main(argv: list[str] | None = None) -> int:
 
             if now - self.last_fs_check >= 1.5:
                 self.last_fs_check = now
+                fs_mode = self.fox_cfg.get("fullscreen_behavior", "hide")
                 fs = _active_window_fullscreen()
-                if fs and not self.hidden_for_fs:
-                    self.hidden_for_fs = True
-                    self.popup.hide()
-                    self.hide()
-                elif not fs and self.hidden_for_fs:
-                    self.hidden_for_fs = False
-                    self.show_all()
+                if fs_mode == "always":
+                    if self.hidden_for_fs:
+                        self.hidden_for_fs = False
+                        self.show_all()
+                    self.set_opacity(1.0)
+                elif fs_mode == "transparent":
+                    if self.hidden_for_fs:
+                        self.hidden_for_fs = False
+                        self.show_all()
+                    self.set_opacity(0.35 if fs else 1.0)
+                else:
+                    if fs and not self.hidden_for_fs:
+                        self.hidden_for_fs = True
+                        self.popup.hide()
+                        self.hide()
+                    elif not fs and self.hidden_for_fs:
+                        self.hidden_for_fs = False
+                        self.set_opacity(1.0)
+                        self.show_all()
 
             if not self.hidden_for_fs:
                 self.area.queue_draw()
@@ -1594,18 +1739,26 @@ def main(argv: list[str] | None = None) -> int:
             menu.show_all()
             menu.popup_at_pointer(event)
 
-    comp = FoxCompanion()
-    if has_action:
-        GLib.idle_add(
-            lambda: comp.popup.open_popup(
-                with_screen=bool(ns.with_screen),
-                hardware_doctor=bool(ns.hardware_doctor),
-                file_path=ns.file,
-                initial_prompt=ns.prompt,
+    try:
+        comp = FoxCompanion()
+        if ns.reset_pos:
+            GLib.idle_add(comp.reset_position)
+        elif has_action:
+            GLib.idle_add(
+                lambda: comp.popup.open_popup(
+                    with_screen=bool(ns.with_screen),
+                    hardware_doctor=bool(ns.hardware_doctor),
+                    file_path=ns.file,
+                    initial_prompt=ns.prompt,
+                )
             )
-        )
-    Gtk.main()
-    return 0
+        Gtk.main()
+        return 0
+    except Exception as exc:
+        import traceback  # noqa: PLC0415
+
+        _log_companion_error(f"{exc}\n{traceback.format_exc()}")
+        return 1
 
 
 if __name__ == "__main__":

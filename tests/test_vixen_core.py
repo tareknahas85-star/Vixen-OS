@@ -143,9 +143,22 @@ class TestDriveGuardClassifier(unittest.TestCase):
         for line in [
             "systemd[1]: Started vixen-drive-guard.service.",
             "eth0: Link is Up - 1Gbps/Full",
+            "Buffer I/O error on dev sr0, logical block 0, async page read",
+            "I/O error, dev fd0, sector 0",
+            "Buffer I/O error on dev loop0, logical block 12",
         ]:
             res = drive_guard.classify_line(line)
             self.assertEqual(res["severity"], "healthy", f"Expected healthy for: {line}")
+
+    def test_ignores_optical_loop_only_not_btrfs(self):
+        self.assertEqual(
+            drive_guard.classify_line("Buffer I/O error on dev sda1, logical block 5")["severity"],
+            "critical",
+        )
+        self.assertEqual(
+            drive_guard.classify_line("BTRFS error (device loop0): csum failed")["severity"],
+            "critical",
+        )
 
 
 class TestDriveGuardBootDrive(unittest.TestCase):

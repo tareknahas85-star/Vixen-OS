@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.2.0 — Self-healing launcher for Google Chrome and Proton VPN.
+
+If the binary exists, execs it immediately with zero overhead.
+If missing (e.g., USB upgraded from an older image), opens a Cyber-Glass
+GTK3 dialog offering 1-click official installation (pkexec only for apt/dpkg,
+never running the GUI app itself as root).
+"""
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+
+APP_SPECS = {
+    "chrome": {
+        "title_en": "Google Chrome",
+        "title_ar": "غوغل كروم",
+        "bins": ("google-chrome-stable", "google-chrome", "chromium"),
+        "fallback_bin": "firefox-esr",
+        "install_sh": (
+            "set -e; "
+            "echo 'Downloading Google Chrome Stable...'; "
+            "curl -fsSL -o /tmp/google-chrome.deb "
+            "'https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb'; "
+            "pkexec apt-get install -y --no-install-recommends /tmp/google-chrome.deb; "
+            "rm -f /tmp/google-chrome.deb; "
+            "pkexec update-alternatives --set x-www-browser /usr/bin/google-chrome-stable || true; "
+            "nohup google-chrome-stable >/dev/null 2>&1 & "
+            "echo 'Done! Google Chrome installed.'; sleep 2"
+        ),
+    },
+    "protonvpn": {
+        "title_en": "Proton VPN",
+        "title_ar": "Proton VPN",
+        "bins": ("protonvpn-app", "protonvpn"),
+        "fallback_bin": "",
+        "install_sh": (
+            "set -e; "
+            "echo 'Fetching Proton VPN official Debian repo...'; "
+            "PDEB=$(curl -fsSL 'https://repo.protonvpn.com/debian/dists/stable/main/binary-all/' "
+            "| grep -oE 'protonvpn-stable-release_[0-9.]+_all\\.deb' | sort -V | tail -n 1 || true); "
+            "[ -n \"$PDEB\" ] || PDEB='protonvpn-stable-release_1.0.10_all.deb'; "
+            "curl -fsSL -o /tmp/protonvpn-release.deb "
+            "\"https://repo.protonvpn.com/debian/dists/stable/main/binary-all/${PDEB}\"; "
+            "pkexec bash -c 'dpkg -i /tmp/protonvpn-release.deb && rm -f /tmp/protonvpn-release.deb "
+            "&& apt-get update && apt-get install -y --no-install-recommends "
+            "proton-vpn-gnome-desktop libayatana-appindicator3-1'; "
+            "nohup protonvpn-app >/dev/null 2>&1 & "
+            "echo 'Done! Proton VPN installed.'; sleep 2"
+        ),
+    },
+}
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def resolve_app_binary(app_id: str) -> str | None:
+    """Return full path to an installed binary for app_id, or None if missing."""
+    spec = APP_SPECS.get(app_id)
+    if not spec:
+        return None
+    for candidate in spec["bins"]:
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
+
+
+def _show_install_dialog(app_id: str) -> int:
+    spec = APP_SPECS[app_id]
+    ar = is_ar_locale()
+    app_name = spec["title_ar"] if ar else spec["title_en"]
+
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk  # noqa: PLC0415
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None and os.path.exists(CSS_PATH):
+        try:
+            css = Gtk.CssProvider()
+            css.load_from_path(CSS_PATH)
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        except Exception:
+            pass
+
+    win = Gtk.Window(title=f"Vixen OS — {app_name}")
+    win.set_default_size(460, 190)
+    win.set_position(Gtk.WindowPosition.CENTER)
+    win.set_default_direction(Gtk.TextDirection.RTL if ar else Gtk.TextDirection.LTR)
+    win.get_style_context().add_class("vixen-window")
+
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    card.set_border_width(18)
+    card.get_style_context().add_class("vixen-card")
+    win.add(card)
+
+    heading = Gtk.Label(
+        label=(f"{app_name} غير مثبّت حالياً" if ar else f"{app_name} is not installed yet"),
+        xalign=1.0 if ar else 0.0,
+    )
+    heading.get_style_context().add_class("vixen-heading")
+    card.pack_start(heading, False, False, 0)
+
+    body = Gtk.Label(
+        label=(
+            f"يبدو إن الفلاشة تحدّثت من نسخة أقدم وما عليها {app_name}. اضغط تحت لتنزيلو وتثبيتو تلقائياً من المصدر الرسمي وتشغيلو فوراً."
+            if ar
+            else f"{app_name} isn't installed on this USB yet. Click below to install it automatically from the official source and launch it."
+        ),
+        xalign=1.0 if ar else 0.0,
+    )
+    body.set_line_wrap(True)
+    card.pack_start(body, True, True, 0)
+
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    b_install = Gtk.Button(label="⬇ تثبيت تلقائي الآن" if ar else "⬇ Install Now")
+    b_install.get_style_context().add_class("vixen-btn-primary")
+
+    def on_install(_btn) -> None:
+        cmd = spec["install_sh"]
+        if shutil.which("xfce4-terminal"):
+            subprocess.Popen(
+                ["xfce4-terminal", "-T", f"Install {spec['title_en']}", "-e", f"bash -c {shlex.quote(cmd)}"],
+                start_new_session=True,
+            )
+        else:
+            subprocess.Popen(["bash", "-c", cmd], start_new_session=True)
+        Gtk.main_quit()
+
+    b_install.connect("clicked", on_install)
+    row.pack_start(b_install, False, False, 0)
+
+    fb_bin = spec.get("fallback_bin", "")
+    if fb_bin and shutil.which(fb_bin):
+        b_fb = Gtk.Button(label="فتح Firefox" if ar else "Open Firefox")
+        b_fb.get_style_context().add_class("vixen-btn-cyan")
+
+        def on_fb(_btn) -> None:
+            subprocess.Popen([fb_bin], start_new_session=True)
+            Gtk.main_quit()
+
+        b_fb.connect("clicked", on_fb)
+        row.pack_start(b_fb, False, False, 0)
+
+    b_close = Gtk.Button(label="إغلاق" if ar else "Close")
+    b_close.connect("clicked", lambda *_: Gtk.main_quit())
+    row.pack_end(b_close, False, False, 0)
+    card.pack_end(row, False, False, 0)
+
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] not in APP_SPECS:
+        print(f"Usage: vixen-launch-app <{'|'.join(APP_SPECS)}> [args...]", file=sys.stderr)
+        return 2
+
+    app_id = args[0]
+    extra = args[1:]
+    binary = resolve_app_binary(app_id)
+    if binary:
+        os.execvp(binary, [binary, *extra])
+    return _show_install_dialog(app_id)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

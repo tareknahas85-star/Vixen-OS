@@ -1,0 +1,15 @@
+[Unit]
+Description=Vixen OS Interactive Fox #4 Desktop Companion
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/vixen-companion --daemon
+Restart=always
+RestartSec=2
+StandardOutput=append:%h/.cache/vixen-companion.log
+StandardError=append:%h/.cache/vixen-companion.log
+
+[Install]
+WantedBy=default.target

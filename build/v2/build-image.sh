@@ -233,8 +233,8 @@ if [ "$PROFILE" = "full" ]; then
     xfce4 picom lightdm lightdm-gtk-greeter xfce4-screensaver \
     papirus-icon-theme xfce4-whiskermenu-plugin \
     xfce4-pulseaudio-plugin xfce4-power-manager-plugins xfce4-xkb-plugin \
-    xfce4-genmon-plugin xfce4-clipman xfce4-clipman-plugin \
-    libpam-systemd polkitd snapd apparmor apparmor-utils \
+    xfce4-genmon-plugin xfce4-clipman xfce4-clipman-plugin xfce4-docklike-plugin \
+    libpam-systemd polkitd snapd apparmor apparmor-utils flatpak xdg-desktop-portal-gtk \
     xserver-xorg xserver-xorg-video-all xserver-xorg-input-all libgl1-mesa-dri \
     x11-xserver-utils x11-utils xauth dbus-x11 \
     xfce4-terminal xfce4-power-manager udisks2 gvfs thunar-volman tumbler upower \
@@ -263,8 +263,10 @@ if [ "$PROFILE" = "full" ]; then
     fi
   done
 
-  # Enable AppArmor and Snapd so Snap Store works out of the box
+  # Enable AppArmor and Snapd + register Flathub so both Snap & Flatpak work out of the box
   in_target systemctl enable apparmor.service snapd.socket snapd.service snapd.apparmor.service >/dev/null 2>&1 || true
+  in_target sh -c '[ -e /snap ] || ln -s /var/lib/snapd/snap /snap' || true
+  in_target flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || log "note: flathub remote will register on first online boot"
 
   # Best-effort pre-install of @google/gemini-cli for out-of-the-box Google OAuth sign-in.
   if in_target sh -c 'command -v npm >/dev/null 2>&1'; then

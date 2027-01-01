@@ -4,6 +4,30 @@ All notable changes to **Vixen OS** are documented here.
 
 ---
 
+## [2.2.0] — 2027-01-02
+
+Major reliability, Dock, Unified App Store & UX release fixing Chrome/Proton VPN launchers, Snap Store runtime/GUI launch, Fox #4 auto-recovery, false Drive Guard alerts, and adding **Docklike** bottom taskbar with 3 fullscreen modes, **Flatpak (Flathub)**, **Quick Controls + Night Light**, and **Smart Window Snapping**.
+
+### شو الجديد بالنسخة v2.2.0 (بالشامي)
+- **إصلاح Chrome و Proton VPN جذرياً (`vixen-launch-app`):** إذا البرنامج موجود بيفتح فوراً؛ وإذا الفلاشة تحدّثت من نسخة قديمة وناقص عليها، بيطلع زر واحد **«تثبيت تلقائي الآن»** من المصدر الرسمي.
+- **إصلاح متجر Snap 100% + إضافة Flatpak (Flathub) + متجر موحّد:**
+  - إضافة `/snap/bin` وFlatpak لمسارات الجلسة الرسومية (`Xsession.d` + `environment.d`) ورابط `/snap` الكلاسيكي ودعم `--classic` تلقائياً.
+  - إصلاح تشغيل `snap-store` كمستخدم عادي (مش `root`!) حتى تفتح نافذة المتجر وكل البرامج بدون مشاكل.
+  - قسم **تطبيقات شهيرة بضغطة زر** (Chrome، Proton VPN، Telegram، VLC، VS Code، OBS، GIMP، LibreOffice، Discord) + بحث وتثبيت موحّد داخل **مركز التحكم**.
+- **الثعلب ما عاد يختفي (`systemd --user` + صفحة إعدادات):** صار يشتغل كخدمة مراقبة تلقائية (`Restart=always`) مع تنظيف الـ socket العالق وأوامر `--show` / `--reset-pos` / `--ensure` وبطاقة **إعدادات الثعلب** كاملة (الحجم + التصرف بالفول سكرين) داخل مركز التحكم.
+- **شريط علوي نظيف + Dock سفلي تفاعلي (`xfce4-docklike-plugin`):** شلنا قائمة النوافذ من أعلى اليسار، وصارت كل البرامج المفتوحة تظهر بالشريط السفلي (ضغطة وحدة لتصغير/تكبير) مع **3 أوضاع للفول سكرين** (`دائماً ظاهر` / `إخفاء ذكي` / `شفاف زجاجي فوق النافذة`).
+- **التحكم السريع (`Super + Q`) + الوضع الليلي + تقسيم النوافذ (`Super + أسهم`) + إصلاح `Drive CRITICAL!` الكاذب.**
+
+### Added & Fixed (English)
+- **Self-Healing Launchers (`vixen-launch-app`)**: Instant exec when Chrome/Proton VPN exist; 1-click official Cyber-Glass installer dialog when missing (non-root GUI launch).
+- **Snap Store Fix & Flatpak Integration**: Added `etc/X11/Xsession.d/99vixen-snap`, `etc/environment.d/99-vixen-apps.conf`, classic `/snap` symlink, `flatpak` + `xdg-desktop-portal-gtk` dependencies in `vixen-core`, Flathub remote, Flatpak discovery in `vixen-app-drawer`, fixed non-root `snap-store` launch, automatic `--classic` retry, and Unified Popular Apps + Search/Install Store in `vixen-control`.
+- **Self-Healing Fox #4 Companion**: Added `systemd --user` unit (`Restart=always`), stale socket recovery, `--show` / `--reset-pos` / `--ensure` / `--reload-settings`, configurable size & fullscreen behavior, and **Fox #4 Settings** card in `vixen-control`.
+- **Docklike Bottom Dock & 3 Fullscreen Modes (`vixen-dock-mode`)**: Removed `tasklist` from `panel-1`, added `xfce4-docklike-plugin` to `panel-2`, added `normal` / `autohide` / `translucent` modes in Control Center, Quick Controls, and Fox offline intents.
+- **Quick Controls (`vixen-quick-controls`, `Super + Q`) + Night Light + Window Snapping (`Super + Left/Right/Up/Down`)**.
+- **Drive Guard Fix**: Ignored benign read/probe messages from `sr*`, `fd*`, `loop*`, `ram*`, and `zram*` unless `btrfs` is referenced (building on `v2.1.3`'s boot-drive-only filter).
+
+---
+
 ## [2.1.3] — 2026-12-29
 
 ### شو الجديد بالنسخة v2.1.3 (بالشامي)

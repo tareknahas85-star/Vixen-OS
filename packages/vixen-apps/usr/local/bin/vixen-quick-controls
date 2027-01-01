@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.2.0 — Cyber-Glass Quick Controls popup with Night Light."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CSS_PATH = "/usr/share/vixen/theme/vixen.css"
+NIGHT_LIGHT_FILE = Path.home() / ".config" / "vixen-night-light"
+
+
+def is_ar_locale() -> bool:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return lang.startswith("ar")
+
+
+def load_night_light_state(state_path: Path = NIGHT_LIGHT_FILE) -> bool:
+    try:
+        return state_path.is_file() and state_path.read_text(encoding="utf-8").strip().lower() in ("1", "on", "true")
+    except OSError:
+        return False
+
+
+def apply_night_light(enabled: bool, state_path: Path = NIGHT_LIGHT_FILE, run_cmd: bool = True) -> list[str]:
+    """Toggle warm xrandr gamma across connected outputs and persist state."""
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text("on\n" if enabled else "off\n", encoding="utf-8")
+    gamma = "1.0:0.86:0.72" if enabled else "1.0:1.0:1.0"
+    outputs: list[str] = []
+    if run_cmd and shutil.which("xrandr"):
+        try:
+            out = subprocess.check_output(["xrandr", "--query"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+            for line in out.splitlines():
+                if " connected" in line:
+                    outputs.append(line.split()[0])
+            for name in outputs:
+                subprocess.run(
+                    ["xrandr", "--output", name, "--gamma", gamma],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                )
+        except Exception:
+            pass
+    return outputs
+
+
+def _get_brightness() -> int | None:
+    if not shutil.which("brightnessctl"):
+        return None
+    try:
+        out = subprocess.check_output(["brightnessctl", "-m"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        m = re.search(r"(\d+)%", out)
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def _set_brightness(pct: int) -> None:
+    if shutil.which("brightnessctl"):
+        subprocess.Popen(
+            ["brightnessctl", "-q", "set", f"{max(5, min(100, int(pct)))}%"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def _get_volume() -> int:
+    if shutil.which("pactl"):
+        try:
+            out = subprocess.check_output(
+                ["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            m = re.search(r"(\d+)%", out)
+            if m:
+                return max(0, min(150, int(m.group(1))))
+        except Exception:
+            pass
+    if shutil.which("amixer"):
+        try:
+            out = subprocess.check_output(
+                ["amixer", "get", "Master"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            m = re.search(r"\[(\d+)%\]", out)
+            if m:
+                return max(0, min(100, int(m.group(1))))
+        except Exception:
+            pass
+    return 50
+
+
+def _set_volume(pct: int) -> None:
+    val = max(0, min(100, int(pct)))
+    if shutil.which("pactl"):
+        subprocess.Popen(
+            ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    elif shutil.which("amixer"):
+        subprocess.Popen(
+            ["amixer", "-q", "sset", "Master", f"{val}%"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def _read_dock_mode() -> str:
+    if shutil.which("vixen-dock-mode"):
+        try:
+            return subprocess.check_output(
+                ["/usr/local/bin/vixen-dock-mode", "get"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            ).strip() or "normal"
+        except Exception:
+            pass
+    return "normal"
+
+
+def _dock_label(mode: str, ar: bool) -> str:
+    if ar:
+        return {
+            "normal": "⬇ الدوك: عادي",
+            "autohide": "⬇ الدوك: إخفاء ذكي",
+            "translucent": "⬇ الدوك: شفاف",
+        }.get(mode, f"⬇ الدوك: {mode}")
+    return {
+        "normal": "⬇ Dock: Normal",
+        "autohide": "⬇ Dock: Auto-Hide",
+        "translucent": "⬇ Dock: Glass",
+    }.get(mode, f"⬇ Dock: {mode}")
+
+
+def _run_gui() -> int:
+    ar = is_ar_locale()
+    import gi  # noqa: PLC0415
+
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk  # noqa: PLC0415
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        if os.path.exists(CSS_PATH):
+            try:
+                css = Gtk.CssProvider()
+                css.load_from_path(CSS_PATH)
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+            except Exception:
+                pass
+        try:
+            inline = Gtk.CssProvider()
+            inline.load_from_data(
+                b"""
+                window.vixen-qc-win {
+                    background-color: rgba(11, 25, 44, 0.96);
+                    border: 1.5px solid rgba(0, 180, 216, 0.72);
+                    border-radius: 18px;
+                }
+                .vixen-qc-btn {
+                    border-radius: 12px;
+                    padding: 8px 10px;
+                    font-size: 12px;
+                }
+                """
+            )
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, inline, Gtk.STYLE_PROVIDER_PRIORITY_USER
+            )
+        except Exception:
+            pass
+
+    win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+    win.set_title("Quick Controls")
+    win.set_wmclass("Vixen-quick-controls", "Vixen-quick-controls")
+    win.set_decorated(False)
+    win.set_keep_above(True)
+    win.set_skip_taskbar_hint(True)
+    win.set_skip_pager_hint(True)
+    win.set_resizable(False)
+    win.set_default_size(340, -1)
+    win.set_default_direction(Gtk.TextDirection.RTL if ar else Gtk.TextDirection.LTR)
+    win.get_style_context().add_class("vixen-qc-win")
+
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    box.set_border_width(14)
+    win.add(box)
+
+    hdr = Gtk.Label(
+        label="⚡ التحكم السريع" if ar else "⚡ Quick Controls",
+        xalign=1.0 if ar else 0.0,
+    )
+    hdr.get_style_context().add_class("vixen-heading")
+    box.pack_start(hdr, False, False, 0)
+
+    # Volume slider
+    vol_lbl = Gtk.Label(label="🔊 الصوت" if ar else "🔊 Volume", xalign=1.0 if ar else 0.0)
+    vol_lbl.get_style_context().add_class("vixen-caption")
+    vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
+    vol_scale.set_value(min(100, _get_volume()))
+    vol_scale.set_draw_value(True)
+    vol_scale.connect("value-changed", lambda s: _set_volume(int(s.get_value())))
+    box.pack_start(vol_lbl, False, False, 0)
+    box.pack_start(vol_scale, False, False, 0)
+
+    # Brightness slider
+    cur_br = _get_brightness()
+    br_lbl = Gtk.Label(label="☀ السطوع" if ar else "☀ Brightness", xalign=1.0 if ar else 0.0)
+    br_lbl.get_style_context().add_class("vixen-caption")
+    br_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
+    br_scale.set_draw_value(True)
+    if cur_br is not None:
+        br_scale.set_value(cur_br)
+        br_scale.connect("value-changed", lambda s: _set_brightness(int(s.get_value())))
+    else:
+        br_scale.set_value(100)
+        br_scale.set_sensitive(False)
+    box.pack_start(br_lbl, False, False, 0)
+    box.pack_start(br_scale, False, False, 0)
+
+    # Quick Toggle & Action Grid
+    grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+
+    b_night = Gtk.ToggleButton(label="🌙 الوضع الليلي" if ar else "🌙 Night Light")
+    b_night.get_style_context().add_class("vixen-qc-btn")
+    b_night.set_active(load_night_light_state())
+
+    def on_night(btn: Gtk.ToggleButton) -> None:
+        apply_night_light(btn.get_active())
+
+    b_night.connect("toggled", on_night)
+    grid.attach(b_night, 0, 0, 1, 1)
+
+    cur_dock = _read_dock_mode()
+    b_dock = Gtk.Button(label=_dock_label(cur_dock, ar))
+    b_dock.get_style_context().add_class("vixen-qc-btn")
+
+    def on_dock(_btn) -> None:
+        try:
+            new_mode = subprocess.check_output(
+                ["/usr/local/bin/vixen-dock-mode", "cycle"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            ).strip()
+            b_dock.set_label(_dock_label(new_mode, ar))
+        except Exception:
+            pass
+
+    b_dock.connect("clicked", on_dock)
+    grid.attach(b_dock, 1, 0, 1, 1)
+
+    def launch_and_close(cmd: list[str]) -> None:
+        subprocess.Popen(cmd, start_new_session=True)
+        Gtk.main_quit()
+
+    def add_action(label: str, cmd: list[str], col: int, row: int, cls: str = "") -> None:
+        btn = Gtk.Button(label=label)
+        btn.get_style_context().add_class("vixen-qc-btn")
+        if cls:
+            btn.get_style_context().add_class(cls)
+        btn.connect("clicked", lambda *_: launch_and_close(cmd))
+        grid.attach(btn, col, row, 1, 1)
+
+    add_action("📶 Wi-Fi", ["nm-connection-editor"], 0, 1)
+    add_action("🔵 Bluetooth", ["blueman-manager"], 1, 1)
+    add_action("🛡 Proton VPN", ["/usr/local/bin/vixen-launch-app", "protonvpn"], 0, 2, "vixen-btn-cyan")
+    add_action("🔒 الخصوصية" if ar else "🔒 Privacy", ["pkexec", "/usr/local/sbin/vixen-privacy", "toggle"], 1, 2)
+    add_action("🦊 الثعلب" if ar else "🦊 Show Fox", ["/usr/local/bin/vixen-companion", "--show"], 0, 3)
+    add_action("⚙ مركز التحكم" if ar else "⚙ Settings", ["/usr/local/bin/vixen-control"], 1, 3, "vixen-btn-primary")
+
+    box.pack_start(grid, False, False, 4)
+
+    def on_key(_w, ev) -> bool:
+        if ev.keyval == Gdk.KEY_Escape:
+            Gtk.main_quit()
+            return True
+        return False
+
+    win.connect("key-press-event", on_key)
+    win.connect("focus-out-event", lambda *_: Gtk.main_quit())
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+
+    if screen is not None:
+        sw = screen.get_width()
+        w, _h = win.get_size()
+        win.move(max(12, sw - max(w, 340) - 12), 36)
+
+    Gtk.main()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--toggle-night-light" in args:
+        nxt = not load_night_light_state()
+        apply_night_light(nxt)
+        print("on" if nxt else "off")
+        return 0
+    return _run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

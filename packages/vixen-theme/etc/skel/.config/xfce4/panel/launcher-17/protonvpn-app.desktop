@@ -3,5 +3,5 @@ Type=Application
 Name=Proton VPN
 Name[ar]=Proton VPN
 Icon=proton-vpn-logo
-Exec=protonvpn-app
+Exec=/usr/local/bin/vixen-launch-app protonvpn
 Categories=Network;Security;

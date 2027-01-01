@@ -16,6 +16,8 @@ DEFAULT_DESKTOP_DIRS = (
     Path("/usr/share/applications"),
     Path("/usr/local/share/applications"),
     Path("/var/lib/snapd/desktop/applications"),
+    Path("/var/lib/flatpak/exports/share/applications"),
+    Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "applications",
     Path.home() / ".local" / "share" / "applications",
 )
 
@@ -103,14 +105,19 @@ def discover_desktop_apps(dirs: tuple[Path, ...] | list[Path] | None = None, ar:
 
 
 def _launch_app(exec_cmd: str) -> None:
+    env = os.environ.copy()
+    path_parts = [p for p in env.get("PATH", "").split(":") if p]
+    if "/snap/bin" not in path_parts:
+        path_parts.append("/snap/bin")
+    env["PATH"] = ":".join(path_parts)
     try:
         parts = shlex.split(exec_cmd)
         if not parts:
             return
-        subprocess.Popen(parts, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(parts, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except Exception:
         try:
-            subprocess.Popen(["sh", "-c", exec_cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen(["sh", "-c", exec_cmd], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except Exception:
             pass
 

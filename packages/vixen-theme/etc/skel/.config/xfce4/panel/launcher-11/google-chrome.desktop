@@ -3,5 +3,5 @@ Type=Application
 Name=Google Chrome
 Name[ar]=غوغل كروم
 Icon=google-chrome
-Exec=google-chrome-stable %U
+Exec=/usr/local/bin/vixen-launch-app chrome %U
 Categories=Network;WebBrowser;

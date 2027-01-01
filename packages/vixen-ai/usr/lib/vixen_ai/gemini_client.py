@@ -184,6 +184,38 @@ def parse_offline_intent(prompt: str) -> Optional[Dict[str, str]]:
             "as_user": "1",
         }
 
+    # Dock display modes (normal / autohide / translucent)
+    if any(k in low for k in ("خفي الشريط", "إخفاء الشريط", "اخفاء الشريط", "خفي الدوك", "hide dock", "autohide dock", "auto hide dock")):
+        return {
+            "intent": "dock_autohide",
+            "command": "/usr/local/bin/vixen-dock-mode autohide",
+            "summary": "Enable smart auto-hide for bottom dock",
+            "as_user": "1",
+        }
+    if ("شفاف" in low and ("شريط" in low or "دوك" in low)) or any(k in low for k in ("translucent dock", "transparent dock", "glass dock")):
+        return {
+            "intent": "dock_translucent",
+            "command": "/usr/local/bin/vixen-dock-mode translucent",
+            "summary": "Switch bottom dock to translucent glass mode",
+            "as_user": "1",
+        }
+    if any(k in low for k in ("رجع الشريط", "رجّع الشريط", "اظهار الشريط", "إظهار الشريط", "normal dock", "show dock")):
+        return {
+            "intent": "dock_normal",
+            "command": "/usr/local/bin/vixen-dock-mode normal",
+            "summary": "Restore bottom dock to always-visible normal mode",
+            "as_user": "1",
+        }
+
+    # Night Light toggle
+    if any(k in low for k in ("الوضع الليلي", "وضع ليلي", "فلتر ليلي", "night light", "night mode")):
+        return {
+            "intent": "night_light",
+            "command": "/usr/local/bin/vixen-quick-controls --toggle-night-light",
+            "summary": "Toggle Night Light warm screen filter",
+            "as_user": "1",
+        }
+
     # Google / Gemini Sign-In
     if any(k in low for k in ("حساب غوغل", "حساب جوجل", "ربط غوغل", "ربط جوجل", "تسجيل دخول", "google login", "sign in google")):
         return {"intent": "google_login", "command": "/usr/local/bin/vixen-google-auth >/dev/null 2>&1 &", "summary": "Open Google / Gemini Sign-In"}

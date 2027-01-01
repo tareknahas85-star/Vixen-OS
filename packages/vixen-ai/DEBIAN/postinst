@@ -17,6 +17,12 @@ case "$1" in
     if [ -f /etc/systemd/system/vixen-execd.service ]; then
       ln -sf /etc/systemd/system/vixen-execd.service /etc/systemd/system/multi-user.target.wants/vixen-execd.service
     fi
+
+    # Enable Fox #4 companion systemd --user watchdog for all desktop sessions.
+    mkdir -p /etc/systemd/user/default.target.wants
+    if [ -f /etc/systemd/user/vixen-companion.service ]; then
+      ln -sf /etc/systemd/user/vixen-companion.service /etc/systemd/user/default.target.wants/vixen-companion.service
+    fi
     ;;
 esac
 

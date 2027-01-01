@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-THEME_VERSION = "v2.1.5"
+THEME_VERSION = "v2.2.0"
 MARKER = Path.home() / ".config" / "vixen-theme-applied"
 WALLPAPER = "/usr/share/vixen/wallpaper-v2.jpg"
 DPI_FILE = Path("/run/vixen-dpi")
@@ -64,6 +64,7 @@ def sync_skel_configs(force: bool = False) -> bool:
         "xfce4/panel/launcher-15/xfce4-settings-manager.desktop",
         "xfce4/panel/launcher-16/vixen-app-drawer.desktop",
         "xfce4/panel/launcher-17/protonvpn-app.desktop",
+        "xfce4/panel/launcher-24/vixen-quick-controls.desktop",
     ]
     for rel in rel_files:
         src = SKEL_CFG / rel
@@ -220,12 +221,13 @@ def apply_all(force: bool = False) -> None:
             stderr=subprocess.DEVNULL,
         )
 
-    # Global Vixen OS v2.1.4 shortcuts (Super+Space/Super+A toggle Style 1 Spotlight pill)
+    # Global Vixen OS v2.2.0 shortcuts (Super+Space/Super+A toggle Style 1 Spotlight pill)
     shortcuts = {
         "<Super>space": "/usr/local/bin/vixen-companion --toggle",
         "<Super>Escape": "/usr/local/bin/vixen-ai-ctl kill",
         "<Super>a": "/usr/local/bin/vixen-companion --toggle --with-screen",
         "<Super>d": "/usr/local/bin/vixen-app-drawer",
+        "<Super>q": "/usr/local/bin/vixen-quick-controls",
         "<Super>v": "xfce4-popup-clipman",
         "<Super>s": "/usr/local/bin/vixen-control",
         "<Super>e": "thunar",
@@ -234,6 +236,16 @@ def apply_all(force: bool = False) -> None:
     }
     for accel, cmd in shortcuts.items():
         xfconf_set("xfce4-keyboard-shortcuts", f"/commands/custom/{accel}", cmd)
+
+    # Smart Window Snapping (Windows 11-style tiling via Super + Arrow keys)
+    xfwm_shortcuts = {
+        "<Super>Left": "tile_left_key",
+        "<Super>Right": "tile_right_key",
+        "<Super>Up": "maximize_window_key",
+        "<Super>Down": "hide_window_key",
+    }
+    for accel, action in xfwm_shortcuts.items():
+        xfconf_set("xfce4-keyboard-shortcuts", f"/xfwm4/custom/{accel}", action)
 
     # Ensure xfce4-panel is alive (only start if restarted or missing)
     if os.environ.get("DISPLAY") and shutil.which("xfce4-panel"):
@@ -249,28 +261,31 @@ def apply_all(force: bool = False) -> None:
                 start_new_session=True,
             )
 
-    # Start (or restart on --force) Fox #4 companion
+    # Re-apply persisted dock display mode (normal / autohide / translucent)
+    if os.path.exists("/usr/local/bin/vixen-dock-mode") and (Path.home() / ".config" / "vixen-dock-mode.json").is_file():
+        subprocess.run(
+            ["/usr/local/bin/vixen-dock-mode"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    # Start (or restart on --force) Fox #4 companion via self-healing watchdog
     if os.environ.get("DISPLAY") and os.path.exists("/usr/local/bin/vixen-companion"):
         if force:
             subprocess.run(
-                ["pkill", "-f", "/usr/local/bin/vixen-companion"],
+                ["systemctl", "--user", "restart", "vixen-companion.service"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             time.sleep(0.35)
-        rc = subprocess.run(
-            ["pgrep", "-f", "/usr/local/bin/vixen-companion"],
+        subprocess.Popen(
+            ["/usr/local/bin/vixen-companion", "--ensure"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-        ).returncode
-        if rc != 0:
-            subprocess.Popen(
-                ["/usr/local/bin/vixen-companion"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+            start_new_session=True,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

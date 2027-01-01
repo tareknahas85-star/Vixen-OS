@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quick Controls
+Name[ar]=التحكم السريع
+Comment=Brightness, Volume, Night Light, VPN & Dock Modes
+Icon=preferences-system-symbolic
+Exec=/usr/local/bin/vixen-quick-controls
+Categories=System;Settings;

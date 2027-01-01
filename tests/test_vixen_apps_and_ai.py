@@ -45,6 +45,9 @@ avatar_picker = load_script("vixen_avatar_picker", "packages/vixen-apps/usr/loca
 power_menu = load_script("vixen_power_menu", "packages/vixen-apps/usr/local/bin/vixen-power-menu")
 topbar_island = load_script("vixen_topbar_island", "packages/vixen-theme/usr/local/bin/vixen-topbar-island")
 topbar_stats = load_script("vixen_topbar_stats", "packages/vixen-theme/usr/local/bin/vixen-topbar-stats")
+launch_app = load_script("vixen_launch_app", "packages/vixen-apps/usr/local/bin/vixen-launch-app")
+dock_mode = load_script("vixen_dock_mode", "packages/vixen-theme/usr/local/bin/vixen-dock-mode")
+quick_controls = load_script("vixen_quick_controls", "packages/vixen-apps/usr/local/bin/vixen-quick-controls")
 
 
 class TestI18nAndKits(unittest.TestCase):
@@ -495,12 +498,84 @@ class TestV21ThemeAndCompanion(unittest.TestCase):
         self.assertIn("Hidden=true", clipman_desktop)
         self.assertIn("X-GNOME-Autostart-enabled=false", clipman_desktop)
 
-        # 3. Theme apply marker bumped to v2.1.5 so v2.1.0 upgrades sync cleanly
+        # 3. Theme apply marker bumped >= v2.1.5 so v2.1.0 upgrades sync cleanly
         theme_apply_src = (REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-theme-apply").read_text(encoding="utf-8")
-        self.assertIn('THEME_VERSION = "v2.1.5"', theme_apply_src)
+        self.assertIn('THEME_VERSION = "v2.2.0"', theme_apply_src)
 
         # 4. Setup wizard heading updated to v2.1
         self.assertIn("v2.1", MESSAGES["welcome_heading"]["ar"])
+
+    def test_v220_launchers_docklike_store_fox_and_quick_controls(self):
+        # 1. Self-healing launchers for Chrome & Proton VPN
+        self.assertTrue(callable(launch_app.resolve_app_binary))
+        self.assertIsNone(launch_app.resolve_app_binary("nonexistent-app"))
+        chrome_desk = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/panel/launcher-11/google-chrome.desktop").read_text(encoding="utf-8")
+        proton_desk = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/panel/launcher-17/protonvpn-app.desktop").read_text(encoding="utf-8")
+        self.assertIn("vixen-launch-app chrome", chrome_desk)
+        self.assertIn("vixen-launch-app protonvpn", proton_desk)
+
+        # 2. Panel XML: NO tasklist on panel-1, YES docklike on panel-2, YES quick controls on panel-1
+        panel_xml = (REPO_ROOT / "packages/vixen-theme/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml").read_text(encoding="utf-8")
+        self.assertNotIn('value="tasklist"', panel_xml)
+        self.assertIn('name="plugin-23" type="string" value="docklike"', panel_xml)
+        self.assertIn('name="plugin-24" type="string" value="launcher"', panel_xml)
+        self.assertIn("vixen-quick-controls.desktop", panel_xml)
+
+        # 3. 3 Dock modes helper
+        self.assertEqual(dock_mode.get_dock_mode_props("normal")["autohide"], 0)
+        self.assertEqual(dock_mode.get_dock_mode_props("autohide")["autohide"], 1)
+        self.assertLess(dock_mode.get_dock_mode_props("translucent")["alpha"], 0.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_p = Path(tmp) / "dock.json"
+            dock_mode.apply_dock_mode("translucent", config_path=cfg_p, apply_xfconf=False)
+            self.assertEqual(dock_mode.load_dock_mode(config_path=cfg_p), "translucent")
+
+        # 4. Self-healing Fox companion + systemd --user unit
+        svc = (REPO_ROOT / "packages/vixen-ai/etc/systemd/user/vixen-companion.service").read_text(encoding="utf-8")
+        self.assertIn("Restart=always", svc)
+        args = companion.parse_cli_args(["--show", "--reset-pos", "--ensure"])
+        self.assertTrue(args.show and args.reset_pos and args.ensure)
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "fox.json"
+            companion.save_fox_settings({"size": "large", "fullscreen_behavior": "transparent"}, path=fp)
+            loaded = companion.load_fox_settings(path=fp)
+            self.assertEqual(loaded["size"], "large")
+            self.assertEqual(loaded["fullscreen_behavior"], "transparent")
+
+        # 5. Snap + Flatpak GUI session environment
+        xsession = (REPO_ROOT / "packages/vixen-core/etc/X11/Xsession.d/99vixen-snap").read_text(encoding="utf-8")
+        envd = (REPO_ROOT / "packages/vixen-core/etc/environment.d/99-vixen-apps.conf").read_text(encoding="utf-8")
+        self.assertIn("/snap/bin", xsession)
+        self.assertIn("/var/lib/flatpak/exports/share", xsession)
+        self.assertIn("/snap/bin", envd)
+        self.assertIn("/var/lib/flatpak/exports/share", envd)
+        self.assertIn(Path("/var/lib/flatpak/exports/share/applications"), app_drawer.DEFAULT_DESKTOP_DIRS)
+
+        # 6. Control Center: Popular Apps, Flatpak, non-root snap-store, Fox & Dock settings
+        ctrl_src = (REPO_ROOT / "packages/vixen-apps/usr/local/bin/vixen-control").read_text(encoding="utf-8")
+        self.assertIn("POPULAR_APPS", ctrl_src)
+        self.assertIn('"flatpak", "search"', ctrl_src)
+        self.assertNotIn("pkexec bash -c {shlex.quote('snap install snap-store && snap-store')}", ctrl_src)
+        self.assertNotIn('"snap install snap-store && snap-store"', ctrl_src)
+        self.assertIn("vixen-dock-mode", ctrl_src)
+        self.assertIn("--reset-pos", ctrl_src)
+
+        # 7. Quick Controls Night Light + theme-apply window snapping
+        with tempfile.TemporaryDirectory() as tmp:
+            nl = Path(tmp) / "night"
+            quick_controls.apply_night_light(True, state_path=nl, run_cmd=False)
+            self.assertTrue(quick_controls.load_night_light_state(state_path=nl))
+            quick_controls.apply_night_light(False, state_path=nl, run_cmd=False)
+            self.assertFalse(quick_controls.load_night_light_state(state_path=nl))
+        theme_src = (REPO_ROOT / "packages/vixen-theme/usr/local/bin/vixen-theme-apply").read_text(encoding="utf-8")
+        for key in ("<Super>Left", "<Super>Right", "<Super>Up", "<Super>Down", "<Super>q"):
+            self.assertIn(key, theme_src)
+
+        # 8. Offline intents for dock modes & Night Light
+        self.assertEqual(parse_offline_intent("خفي الشريط")["intent"], "dock_autohide")
+        self.assertEqual(parse_offline_intent("translucent dock")["intent"], "dock_translucent")
+        self.assertEqual(parse_offline_intent("رجع الشريط")["intent"], "dock_normal")
+        self.assertEqual(parse_offline_intent("الوضع الليلي")["intent"], "night_light")
 
 
 if __name__ == "__main__":

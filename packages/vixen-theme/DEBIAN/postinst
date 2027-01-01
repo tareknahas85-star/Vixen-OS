@@ -5,6 +5,7 @@ case "$1" in
   configure)
     for f in /usr/local/bin/vixen-theme-apply \
              /usr/local/bin/vixen-lock \
+             /usr/local/bin/vixen-dock-mode \
              /usr/local/bin/vixen-topbar-island \
              /usr/local/bin/vixen-topbar-stats; do
       [ -f "$f" ] && chmod 0755 "$f"

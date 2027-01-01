@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Vixen OS v2.2.0 — Bottom Dock display mode controller (normal / autohide / translucent)."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DOCK_MODES = ("normal", "autohide", "translucent")
+DOCK_MODE_FILE = Path.home() / ".config" / "vixen-dock-mode.json"
+
+MODE_PROPS = {
+    "normal": {"autohide": 0, "enter_opacity": 100, "leave_opacity": 100, "alpha": 0.88},
+    "autohide": {"autohide": 1, "enter_opacity": 100, "leave_opacity": 100, "alpha": 0.90},
+    "translucent": {"autohide": 0, "enter_opacity": 100, "leave_opacity": 38, "alpha": 0.35},
+}
+
+
+def get_dock_mode_props(mode: str) -> dict[str, int | float]:
+    """Return panel-2 xfconf properties for the given dock mode."""
+    if mode not in MODE_PROPS:
+        raise ValueError(f"Unsupported dock mode: {mode} (expected one of {DOCK_MODES})")
+    return dict(MODE_PROPS[mode])
+
+
+def load_dock_mode(config_path: Path = DOCK_MODE_FILE) -> str:
+    try:
+        if config_path.is_file():
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+            mode = str(data.get("mode", "normal")).strip().lower()
+            if mode in DOCK_MODES:
+                return mode
+    except Exception:
+        pass
+    return "normal"
+
+
+def apply_dock_mode(mode: str, config_path: Path = DOCK_MODE_FILE, apply_xfconf: bool = True) -> dict[str, int | float]:
+    """Persist and apply dock mode immediately to XFCE panel-2."""
+    props = get_dock_mode_props(mode)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(json.dumps({"mode": mode}, indent=2) + "\n", encoding="utf-8")
+
+    if apply_xfconf and shutil.which("xfconf-query"):
+        for prop, vtype, val in (
+            ("/panels/panel-2/autohide-behavior", "uint", str(props["autohide"])),
+            ("/panels/panel-2/enter-opacity", "uint", str(props["enter_opacity"])),
+            ("/panels/panel-2/leave-opacity", "uint", str(props["leave_opacity"])),
+            ("/panels/panel-2/background-style", "uint", "1"),
+        ):
+            subprocess.run(
+                ["xfconf-query", "-c", "xfce4-panel", "-p", prop, "-n", "-t", vtype, "-s", val],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        subprocess.run(
+            [
+                "xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-2/background-rgba",
+                "-n",
+                "-t", "double", "-s", "0.062745",
+                "-t", "double", "-s", "0.137255",
+                "-t", "double", "-s", "0.243137",
+                "-t", "double", "-s", str(props["alpha"]),
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    return props
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    cmd = (args[0] if args else "").strip().lower()
+
+    if cmd == "get":
+        print(load_dock_mode())
+        return 0
+    if cmd == "cycle":
+        cur = load_dock_mode()
+        nxt = DOCK_MODES[(DOCK_MODES.index(cur) + 1) % len(DOCK_MODES)]
+        apply_dock_mode(nxt)
+        print(nxt)
+        return 0
+    if cmd == "":
+        mode = load_dock_mode()
+        apply_dock_mode(mode)
+        print(mode)
+        return 0
+    if cmd in DOCK_MODES:
+        apply_dock_mode(cmd)
+        print(cmd)
+        return 0
+
+    print(f"Usage: vixen-dock-mode [{'|'.join(DOCK_MODES)}|cycle|get]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

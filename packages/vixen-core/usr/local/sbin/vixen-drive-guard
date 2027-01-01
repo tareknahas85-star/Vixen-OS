@@ -47,10 +47,15 @@ WARNING_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("medium_error_sense", re.compile(r"sense key\s*:\s*Medium Error", re.IGNORECASE)),
 ]
 
+# Virtual/optical/loop devices emit harmless read/probe errors on many PCs & VMs.
+IGNORED_DEVICE_RE = re.compile(r"\b(sr\d+|fd\d+|loop\d+|ram\d+|zram\d+)\b", re.IGNORECASE)
+
 
 def classify_line(line: str) -> Dict[str, Optional[str]]:
     """Classify a single kernel log line as critical, warning, or healthy."""
     text = line.strip()
+    if IGNORED_DEVICE_RE.search(text) and "btrfs" not in text.lower():
+        return {"severity": "healthy", "code": None, "line": text}
     for code, pat in CRITICAL_PATTERNS:
         if pat.search(text):
             return {"severity": "critical", "code": code, "line": text}
